@@ -1,0 +1,85 @@
+# Android / Gradle build artifacts
+local.properties
+.gradle/
+.kotlin/
+.cxx/
+build/
+**/build/
+app/build/
+captures/
+.externalNativeBuild/
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Signing keys & credentials (NEVER commit!)
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+google-services.json
+
+# Built packages
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# User ROMs, BIOS, disk images, saves, and audio dumps
+*.rom
+*.ROM
+*.bin
+*.BIN
+*.wav
+*.WAV
+*.d88
+*.D88
+*.fdi
+*.FDI
+*.hdm
+*.HDM
+*.nfd
+*.NFD
+*.dcp
+*.DCP
+*.fim
+*.FIM
+*.fix
+*.FIX
+*.xdf
+*.XDF
+*.hdi
+*.HDI
+*.nhd
+*.NHD
+*.vhd
+*.VHD
+*.thd
+*.THD
+*.iso
+*.ISO
+*.cue
+*.CUE
+*.ccd
+*.CCD
+*.mds
+*.MDS
+*.np2
+*.NP2
+*.bmp.bak
+np2kai_re_paths.json
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

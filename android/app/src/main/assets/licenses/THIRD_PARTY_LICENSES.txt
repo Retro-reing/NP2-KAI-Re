@@ -1,0 +1,125 @@
+===============================================================================
+NP2 KAI | Re — Credits & Third-Party Licenses
+===============================================================================
+
+Notice:
+- NP2 KAI | Re is a modernized PC-9801/PC-9821 emulator for Android optimized
+  for dual-screen handhelds and foldable devices, based on Neko Project II kai
+  (NP2kai: https://github.com/AZO234/NP2kai).
+- No NEC PC-9801/PC-9821 ROM/BIOS/SOUND/2608 WAV files are bundled with this
+  application. Users must supply their own legal backups if needed, or run
+  using the built-in HLE BIOS.
+- This build excludes all GPL-licensed sources (including dosbox-fpu,
+  sound/mame, and rsemaphore.c) and FMGen. Audio emulation uses only the
+  permissively licensed NP2 standard BSD-3-Clause sound cores
+  (OPNGEN/PSG/Rhythm/ADPCM) and sound/mamebsd (ymfm BSD-3-Clause).
+- Contact: retro@nextwired.com
+
+-------------------------------------------------------------------------------
+1. NP2 KAI | Re Original Additions (UI, Dual-Screen, Utilities, Patches & Semaphore)
+-------------------------------------------------------------------------------
+Custom Source-Available Non-Commercial & Hardware Licensing Terms
+Copyright (c) 2026 Retro-reing
+
+- Personal, non-commercial use is free when downloaded directly from the
+  official GitHub repository. Optional donations are appreciated.
+- Without prior written permission from Retro-reing, redistribution of the
+  Software or modified builds/APKs, publication of derivative works/forks,
+  and unauthorized commercial pre-installation or bundling are prohibited.
+- Automatic, perpetual, non-exclusive pre-installation license (no separate
+  contract needed) is granted per hardware model/edition when a manufacturer
+  or vendor either:
+    (A) Provides TWO (2) non-returnable development/test units (shipping,
+        customs, and import fees paid by the sender), OR
+    (B) Sends $1,000 USD per model/edition via the official sponsorship/
+        donation links listed on GitHub.
+  Confirm activation by emailing model/edition details and tracking or
+  payment receipt to retro@nextwired.com.
+- Original credits and official GitHub links must remain intact.
+- Provided "AS IS", without warranty or liability of any kind.
+- See the root LICENSE file for full terms.
+
+-------------------------------------------------------------------------------
+2. Neko Project II kai (NP2kai)
+-------------------------------------------------------------------------------
+Upstream: https://github.com/AZO234/NP2kai
+License: MIT License
+Copyright (c) 2017 AZO
+
+-------------------------------------------------------------------------------
+3. Neko Project II (NP2)
+-------------------------------------------------------------------------------
+License: BSD 3-Clause License
+Copyright (c) 1999-2025, NP2 developer team
+
+Android port modifications:
+- android_opntimer.c wraps sound/opntimer.c to scale OPNA Timer-A/B intervals
+  during BGM-normal 2x Fast-Forward (FF).
+- CMake configure-time stability patches (without modifying NP2kai-master) for
+  pccore.c, nevent.c, sound/cs4231c.c, and cbus/ideio.c.
+- bizud_font.bmp merges PC-98 control, semi-graphic, and box-drawing (keisen)
+  blocks from font/fontdata.res.
+
+-------------------------------------------------------------------------------
+4. MAME / ymfm BSD (sound/mamebsd)
+-------------------------------------------------------------------------------
+License: BSD 3-Clause License
+Copyright (c) 2021, Aaron Giles
+
+-------------------------------------------------------------------------------
+5. IA-32 / i386c / FPU / SIMD (i386c/)
+-------------------------------------------------------------------------------
+License: BSD 2-Clause License
+Copyright (c) 2003, 2012 NONAKA Kimihiro
+Copyright (c) 2018-2025 SimK
+Copyright (c) 2024 Gocaine Project
+
+Android port modifications:
+- CMake configure-time stability patches (without modifying NP2kai-master) for
+  i386c/ia32/interface.c and i386c/ia32/instructions/misc_inst.c.
+
+-------------------------------------------------------------------------------
+6. Berkeley SoftFloat (Release 2c & Release 3e)
+-------------------------------------------------------------------------------
+SoftFloat 3e: BSD 3-Clause License
+Copyright 2011-2018 The Regents of the University of California
+
+SoftFloat 2c: John R. Hauser / ICSI legal notice (permissive)
+
+-------------------------------------------------------------------------------
+7. QEMU Cirrus CLGD 54xx VGA (wab/cirrus_vga.*)
+-------------------------------------------------------------------------------
+License: MIT License
+Copyright (c) 2004 Fabrice Bellard
+Copyright (c) 2004 Makoto Suzuki (suzu)
+
+-------------------------------------------------------------------------------
+8. libretro-common (sdl/libretro/libretro-common/)
+-------------------------------------------------------------------------------
+License: MIT License
+Copyright (C) 2010-2020 The RetroArch team
+
+-------------------------------------------------------------------------------
+9. AndroidX Libraries
+-------------------------------------------------------------------------------
+Components:
+- androidx.core:core-ktx:1.13.1
+- androidx.appcompat:appcompat:1.7.0
+- androidx.documentfile:documentfile:1.0.0
+License: Apache License 2.0
+Copyright (C) The Android Open Source Project
+
+-------------------------------------------------------------------------------
+10. BIZ UDGothic (Modified 16x16 Bitmap Font: assets/fonts/bizud_font.bmp)
+-------------------------------------------------------------------------------
+Upstream: https://github.com/googlefonts/morisawa-biz-ud-mincho
+License: SIL Open Font License 1.1 (OFL 1.1)
+Copyright 2022 The BIZ UDGothic Project Authors
+
+Modification notice:
+Derived 16x16 1bpp bitmap font generated from BIZUDGothic-Regular.ttf with
+outline de-jagging processing, merged with NP2 font/fontdata.res control and
+box-drawing (keisen) blocks.
+
+(Full SIL OFL 1.1 text is bundled in assets/fonts/BIZUDGothic_OFL.txt.)
+===============================================================================
