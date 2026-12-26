@@ -36,10 +36,16 @@ Java_com_np2kai_android_NP2Native_nativeSetRomDir(JNIEnv* env, jclass, jstring r
 }
 
 JNIEXPORT void JNICALL
-Java_com_np2kai_android_NP2Native_nativeSetFontOverridePath(JNIEnv* env, jclass, jstring path)
+Java_com_np2kai_android_NP2Native_nativeSetUdFontConfig(JNIEnv* env, jclass, jboolean enabled, jstring path)
 {
 	std::string p = JStringToStd(env, path);
-	AndroidCore::Instance().SetFontOverridePath(p.c_str());
+	AndroidCore::Instance().SetUdFontConfig(enabled == JNI_TRUE, p.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_np2kai_android_NP2Native_nativeSetAudioConfig(JNIEnv*, jclass, jboolean warmLpf, jboolean monoOutput)
+{
+	AndroidCore::Instance().SetAudioConfig(warmLpf == JNI_TRUE, monoOutput == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL

@@ -30,7 +30,6 @@ class PC98TouchpadView @JvmOverloads constructor(
     private val handler = Handler(Looper.getMainLooper())
     private var sensitivityIndex = 1 // 0=低(0.75), 1=中(1.25), 2=高(2.0)
     private val sensitivityScales = floatArrayOf(0.75f, 1.25f, 2.0f)
-    private val sensitivityLabels = arrayOf("感度: 低", "感度: 中", "感度: 高")
 
     private val padRect = RectF()
     private val sensBtnRect = RectF()
@@ -108,9 +107,20 @@ class PC98TouchpadView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
+        val lang = UiStrings.lang(context)
+        val sensLabels = arrayOf(
+            UiStrings.t(lang, "感度: 低", "Sens: Low", "灵敏度: 低"),
+            UiStrings.t(lang, "感度: 中", "Sens: Med", "灵敏度: 中"),
+            UiStrings.t(lang, "感度: 高", "Sens: High", "灵敏度: 高")
+        )
         hintPaint.textSize = dp(11.5f)
         canvas.drawText(
-            "PC-98 マウス タッチパッド (ドラッグ:移動 / タップ:左 / 2本指タップ:右)",
+            UiStrings.t(
+                lang,
+                "PC-98 マウス タッチパッド (ドラッグ:移動 / タップ:左 / 2本指タップ:右)",
+                "PC-98 Mouse Touchpad (Drag: Move / Tap: Left / 2-Finger: Right)",
+                "PC-98 鼠标触控板 (拖动:移动 / 单击:左键 / 双指点击:右键)"
+            ),
             dp(12f),
             sensBtnRect.centerY() + dp(4f),
             hintPaint
@@ -121,7 +131,7 @@ class PC98TouchpadView @JvmOverloads constructor(
         canvas.drawRoundRect(sensBtnRect, dp(6f), dp(6f), btnPaint)
         canvas.drawRoundRect(sensBtnRect, dp(6f), dp(6f), btnStrokePaint)
         textPaint.textSize = dp(11f)
-        canvas.drawText(sensitivityLabels[sensitivityIndex], sensBtnRect.centerX(), sensBtnRect.centerY() + dp(4f), textPaint)
+        canvas.drawText(sensLabels[sensitivityIndex], sensBtnRect.centerX(), sensBtnRect.centerY() + dp(4f), textPaint)
 
         val r = dp(10f)
         canvas.drawRoundRect(padRect, r, r, padFillPaint)
@@ -144,8 +154,8 @@ class PC98TouchpadView @JvmOverloads constructor(
         canvas.restore()
         canvas.drawRoundRect(padRect, r, r, padStrokePaint)
 
-        drawMouseBtn(canvas, leftBtnRect, "左クリック (LEFT)", leftButtonPressed || (tapClickMask and 1) != 0)
-        drawMouseBtn(canvas, rightBtnRect, "右クリック (RIGHT)", rightButtonPressed || (tapClickMask and 2) != 0)
+        drawMouseBtn(canvas, leftBtnRect, UiStrings.t(lang, "左クリック (LEFT)", "LEFT CLICK", "左键点击 (LEFT)"), leftButtonPressed || (tapClickMask and 1) != 0)
+        drawMouseBtn(canvas, rightBtnRect, UiStrings.t(lang, "右クリック (RIGHT)", "RIGHT CLICK", "右键点击 (RIGHT)"), rightButtonPressed || (tapClickMask and 2) != 0)
     }
 
     private fun drawMouseBtn(canvas: Canvas, rect: RectF, label: String, pressed: Boolean) {

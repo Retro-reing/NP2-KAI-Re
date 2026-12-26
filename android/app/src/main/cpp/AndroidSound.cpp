@@ -1,12 +1,25 @@
 #include "AndroidSound.h"
 #include <android/log.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
+namespace {
+
+inline float Hermite4(float y0, float y1, float y2, float y3, float t)
+{
+	// Catmull-Rom / 4-point Hermite cubic interpolation (C1 continuous)
+	const float c0 = y1;
+	const float c1 = 0.5f * (y2 - y0);
+	const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+	const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+	return ((c3 * t + c2) * t + c1) * t + c0;
+}
+
+} // namespace
+
 AndroidSound::AndroidSound()
-	: stream(nullptr), sampleRate(44100),
-	  muted(false), initialized(false), needRestart(false),
-	  readPos(0), writePos(0), bufferedFrames(0)
+	: stream(nullptr), sampleRate(44100), actualSampleRate(44100)
 {
 	ringBuffer.assign(static_cast<size_t>(kRingCapacityFrames) * 2, 0);
 }
@@ -19,7 +32,10 @@ AndroidSound::~AndroidSound()
 bool AndroidSound::Init(uint32_t rate)
 {
 	sampleRate = rate;
-	ClearBuffer();
+	actualSampleRate = static_cast<int32_t>(rate);
+	writeIdx.store(0, std::memory_order_relaxed);
+	readIdx.store(0, std::memory_order_relaxed);
+	flushRequested.store(false, std::memory_order_relaxed);
 	initialized.store(true, std::memory_order_release);
 	return OpenStream();
 }
@@ -28,15 +44,14 @@ void AndroidSound::Cleanup()
 {
 	initialized.store(false, std::memory_order_release);
 	CloseStream();
-	ClearBuffer();
+	writeIdx.store(0, std::memory_order_relaxed);
+	readIdx.store(0, std::memory_order_relaxed);
 }
 
 void AndroidSound::ClearBuffer()
 {
-	std::lock_guard<std::mutex> lock(ringMutex);
-	readPos = 0;
-	writePos = 0;
-	bufferedFrames = 0;
+	// Safe lock-free flush: DataCallback consumes this flag with a smooth fade-out.
+	flushRequested.store(true, std::memory_order_release);
 }
 
 void AndroidSound::Mute(bool mute)
@@ -44,47 +59,104 @@ void AndroidSound::Mute(bool mute)
 	muted.store(mute, std::memory_order_release);
 }
 
+void AndroidSound::SetDspConfig(bool enableWarmLpf, bool enableMono)
+{
+	warmLpfEnabled.store(enableWarmLpf, std::memory_order_relaxed);
+	monoEnabled.store(enableMono, std::memory_order_relaxed);
+}
+
+void AndroidSound::SetFastForwardDrc(bool enabled)
+{
+	ffDrcEnabled.store(enabled, std::memory_order_relaxed);
+}
+
+void AndroidSound::UpdateFilterCoeffs(int32_t fs)
+{
+	const float rate = (fs > 8000) ? static_cast<float>(fs) : 44100.0f;
+	constexpr float kPi = 3.14159265358979323846f;
+
+	auto makeLpf = [&](float cutoffHz, float q, float& b0, float& b1, float& b2, float& a1, float& a2) {
+		const float fc = std::min(cutoffHz, rate * 0.42f);
+		const float w0 = 2.0f * kPi * fc / rate;
+		const float cosw = std::cos(w0);
+		const float sinw = std::sin(w0);
+		const float alpha = sinw / (2.0f * q);
+		const float invA0 = 1.0f / (1.0f + alpha);
+		b1 = (1.0f - cosw) * invA0;
+		b0 = 0.5f * b1;
+		b2 = b0;
+		a1 = (-2.0f * cosw) * invA0;
+		a2 = (1.0f - alpha) * invA0;
+	};
+
+	// 1. Warm Analog LPF:
+	//    - Parallel low-mid warmth shelf up to 360 Hz (+4.8 dB body)
+	//    - Cascaded 4-pole (24 dB/oct) warm analog LPF at 3.6 kHz (Q1=0.71, Q2=0.95)
+	shelfAlpha = 1.0f - std::exp(-2.0f * kPi * 360.0f / rate);
+	makeLpf(3600.0f, 0.71f, lpf1B0, lpf1B1, lpf1B2, lpf1A1, lpf1A2);
+	makeLpf(3600.0f, 0.95f, lpf2B0, lpf2B1, lpf2B2, lpf2A1, lpf2A2);
+
+	// 2. Real Internal Chassis Mono Speaker Voicing:
+	//    - 280 Hz cabinet high-pass + 950 Hz (Q=1.10) chassis mid-presence resonance + 2.9 kHz paper-cone LPF
+	monoHpfAlpha = 1.0f - std::exp(-2.0f * kPi * 280.0f / rate);
+	{
+		const float w0 = 2.0f * kPi * std::min(950.0f, rate * 0.40f) / rate;
+		const float cosw = std::cos(w0);
+		const float sinw = std::sin(w0);
+		const float alpha = sinw / (2.0f * 1.10f);
+		const float invA0 = 1.0f / (1.0f + alpha);
+		monoBpB0 = alpha * invA0;
+		monoBpB1 = 0.0f;
+		monoBpB2 = -alpha * invA0;
+		monoBpA1 = (-2.0f * cosw) * invA0;
+		monoBpA2 = (1.0f - alpha) * invA0;
+	}
+	makeLpf(2900.0f, 0.78f, monoConeB0, monoConeB1, monoConeB2, monoConeA1, monoConeA2);
+}
+
 void AndroidSound::PushSamples(const int16_t* interleavedStereo, int numFrames)
 {
 	if (!interleavedStereo || numFrames <= 0)
 		return;
+	if (!initialized.load(std::memory_order_acquire) || muted.load(std::memory_order_acquire))
+		return;
 
-	std::lock_guard<std::mutex> lock(ringMutex);
-	if (numFrames >= kRingCapacityFrames)
-	{
-		interleavedStereo += (numFrames - kRingCapacityFrames + 1) * 2;
-		numFrames = kRingCapacityFrames - 1;
-	}
+	const uint32_t w = writeIdx.load(std::memory_order_relaxed);
+	const uint32_t r = readIdx.load(std::memory_order_acquire);
+	const uint32_t buffered = w - r;
+	const uint32_t freeFrames = (buffered < (kRingCapacityFrames - 1u))
+		? ((kRingCapacityFrames - 1u) - buffered)
+		: 0u;
 
-	int freeFrames = kRingCapacityFrames - bufferedFrames;
-	if (numFrames > freeFrames)
-	{
-		int drop = numFrames - freeFrames;
-		readPos = (readPos + drop) % kRingCapacityFrames;
-		bufferedFrames -= drop;
-	}
+	if (freeFrames == 0u)
+		return;
 
-	int firstPart = std::min(numFrames, kRingCapacityFrames - writePos);
-	memcpy(&ringBuffer[static_cast<size_t>(writePos) * 2],
-	       interleavedStereo,
-	       static_cast<size_t>(firstPart) * 2 * sizeof(int16_t));
+	uint32_t toWrite = static_cast<uint32_t>(numFrames);
+	if (toWrite > freeFrames)
+		toWrite = freeFrames;
 
-	int secondPart = numFrames - firstPart;
+	const uint32_t pos = w & kRingMask;
+	const uint32_t firstPart = std::min(toWrite, kRingCapacityFrames - pos);
+	std::memcpy(&ringBuffer[static_cast<size_t>(pos) * 2],
+	            interleavedStereo,
+	            static_cast<size_t>(firstPart) * 2 * sizeof(int16_t));
+
+	const uint32_t secondPart = toWrite - firstPart;
 	if (secondPart > 0)
 	{
-		memcpy(&ringBuffer[0],
-		       interleavedStereo + firstPart * 2,
-		       static_cast<size_t>(secondPart) * 2 * sizeof(int16_t));
+		std::memcpy(&ringBuffer[0],
+		            interleavedStereo + static_cast<size_t>(firstPart) * 2,
+		            static_cast<size_t>(secondPart) * 2 * sizeof(int16_t));
 	}
 
-	writePos = (writePos + numFrames) % kRingCapacityFrames;
-	bufferedFrames += numFrames;
+	writeIdx.store(w + toWrite, std::memory_order_release);
 }
 
 int AndroidSound::GetBufferedFrames() const
 {
-	std::lock_guard<std::mutex> lock(ringMutex);
-	return bufferedFrames;
+	const uint32_t w = writeIdx.load(std::memory_order_acquire);
+	const uint32_t r = readIdx.load(std::memory_order_acquire);
+	return static_cast<int>(w - r);
 }
 
 void AndroidSound::StartStream()
@@ -185,9 +257,33 @@ bool AndroidSound::OpenStream()
 		return false;
 	}
 
+	actualSampleRate = AAudioStream_getSampleRate(newStream);
+	if (actualSampleRate <= 0)
+		actualSampleRate = static_cast<int32_t>(sampleRate);
+	baseRatio = static_cast<double>(sampleRate) / static_cast<double>(actualSampleRate);
+
 	int32_t framesPerBurst = AAudioStream_getFramesPerBurst(newStream);
 	if (framesPerBurst > 0)
-		AAudioStream_setBufferSizeInFrames(newStream, framesPerBurst * 3);
+		AAudioStream_setBufferSizeInFrames(newStream, framesPerBurst * 4);
+	int tgt = std::max<int>(kDefaultTargetFrames, framesPerBurst * 6);
+	targetFrames.store(tgt, std::memory_order_relaxed);
+
+	// Reset consumer DRC & DSP state cleanly before starting callback thread
+	UpdateFilterCoeffs(actualSampleRate);
+	fracPos = 0.0;
+	smoothedErr = 0.0f;
+	dcPrevInL = dcPrevInR = 0.0f;
+	dcPrevOutL = dcPrevOutR = 0.0f;
+	shelfStateL = shelfStateR = 0.0f;
+	lpf1Z1L = lpf1Z2L = lpf1Z1R = lpf1Z2R = 0.0f;
+	lpf2Z1L = lpf2Z2L = lpf2Z1R = lpf2Z2R = 0.0f;
+	monoHpfLpState = 0.0f;
+	monoBpZ1 = monoBpZ2 = 0.0f;
+	monoConeZ1 = monoConeZ2 = 0.0f;
+	lastOutL = lastOutR = 0.0f;
+	fadeInPos = 0;
+	wasUnderrun = true;
+	flushRequested.store(false, std::memory_order_relaxed);
 
 	stream = newStream;
 	res = AAudioStream_requestStart(stream);
@@ -214,35 +310,248 @@ aaudio_data_callback_result_t AndroidSound::DataCallback(
 {
 	auto* self = static_cast<AndroidSound*>(userData);
 	auto* out = static_cast<int16_t*>(audioData);
+	if (!self || numFrames <= 0)
+		return AAUDIO_CALLBACK_RESULT_CONTINUE;
 
-	if (!self || self->muted.load(std::memory_order_acquire) || !self->initialized.load(std::memory_order_acquire))
+	const bool isMuted = self->muted.load(std::memory_order_acquire) ||
+	                     !self->initialized.load(std::memory_order_acquire);
+
+	if (self->flushRequested.exchange(false, std::memory_order_acq_rel) || isMuted)
 	{
-		memset(out, 0, static_cast<size_t>(numFrames) * 2 * sizeof(int16_t));
+		const uint32_t w = self->writeIdx.load(std::memory_order_acquire);
+		self->readIdx.store(w, std::memory_order_release);
+		self->fracPos = 0.0;
+		self->smoothedErr = 0.0f;
+		self->wasUnderrun = true;
+		self->fadeInPos = 0;
+
+		float l = self->lastOutL;
+		float r = self->lastOutR;
+		for (int32_t i = 0; i < numFrames; ++i)
+		{
+			l *= 0.92f;
+			r *= 0.92f;
+			out[i * 2] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(l * 32767.0f)), -32768, 32767));
+			out[i * 2 + 1] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(r * 32767.0f)), -32768, 32767));
+		}
+		self->lastOutL = (std::fabs(l) < 1e-5f) ? 0.0f : l;
+		self->lastOutR = (std::fabs(r) < 1e-5f) ? 0.0f : r;
 		return AAUDIO_CALLBACK_RESULT_CONTINUE;
 	}
 
-	std::lock_guard<std::mutex> lock(self->ringMutex);
-	int toCopy = std::min(static_cast<int>(numFrames), self->bufferedFrames);
-	if (toCopy > 0)
+	uint32_t r = self->readIdx.load(std::memory_order_relaxed);
+	const uint32_t w = self->writeIdx.load(std::memory_order_acquire);
+	uint32_t avail = w - r;
+
+	const int tgt = self->targetFrames.load(std::memory_order_relaxed);
+	const bool isFfDrc = self->ffDrcEnabled.load(std::memory_order_relaxed);
+	if (tgt > 0 && avail >= 4u)
 	{
-		int firstPart = std::min(toCopy, kRingCapacityFrames - self->readPos);
-		memcpy(out,
-		       &self->ringBuffer[static_cast<size_t>(self->readPos) * 2],
-		       static_cast<size_t>(firstPart) * 2 * sizeof(int16_t));
-		int secondPart = toCopy - firstPart;
-		if (secondPart > 0)
+		float err = (static_cast<float>(avail) - static_cast<float>(tgt)) / static_cast<float>(tgt);
+		err = std::clamp(err, -1.0f, 1.0f);
+		if (isFfDrc)
+			self->smoothedErr = self->smoothedErr * 0.985f + err * 0.015f;
+		else
+			self->smoothedErr = self->smoothedErr * 0.995f + err * 0.005f;
+	}
+	const double drcAdjust = isFfDrc
+		? std::clamp(static_cast<double>(self->smoothedErr) * 0.12, -0.12, 0.04)
+		: std::clamp(static_cast<double>(self->smoothedErr) * 0.015, -0.015, 0.015);
+	const double step = self->baseRatio * (1.0 + drcAdjust);
+
+	const int16_t* ring = self->ringBuffer.data();
+	constexpr float kInv32768 = 1.0f / 32768.0f;
+	constexpr float kDcAlpha = 0.9993f;
+
+	double frac = self->fracPos;
+	float prevInL = self->dcPrevInL;
+	float prevInR = self->dcPrevInR;
+	float prevOutL = self->dcPrevOutL;
+	float prevOutR = self->dcPrevOutR;
+	float shL = self->shelfStateL;
+	float shR = self->shelfStateR;
+	const float shAlpha = self->shelfAlpha;
+	const float b10 = self->lpf1B0, b11 = self->lpf1B1, b12 = self->lpf1B2, a11 = self->lpf1A1, a12 = self->lpf1A2;
+	const float b20 = self->lpf2B0, b21 = self->lpf2B1, b22 = self->lpf2B2, a21 = self->lpf2A1, a22 = self->lpf2A2;
+	float z11L = self->lpf1Z1L, z12L = self->lpf1Z2L, z11R = self->lpf1Z1R, z12R = self->lpf1Z2R;
+	float z21L = self->lpf2Z1L, z22L = self->lpf2Z2L, z21R = self->lpf2Z1R, z22R = self->lpf2Z2R;
+	const float mHpAlpha = self->monoHpfAlpha;
+	float mHpLp = self->monoHpfLpState;
+	const float mbpB0 = self->monoBpB0, mbpB2 = self->monoBpB2, mbpA1 = self->monoBpA1, mbpA2 = self->monoBpA2;
+	float mbpZ1 = self->monoBpZ1, mbpZ2 = self->monoBpZ2;
+	const float mcB0 = self->monoConeB0, mcB1 = self->monoConeB1, mcB2 = self->monoConeB2, mcA1 = self->monoConeA1, mcA2 = self->monoConeA2;
+	float mcZ1 = self->monoConeZ1, mcZ2 = self->monoConeZ2;
+	const bool useWarmLpf = self->warmLpfEnabled.load(std::memory_order_relaxed);
+	const bool useMono = self->monoEnabled.load(std::memory_order_relaxed);
+	float lastL = self->lastOutL;
+	float lastR = self->lastOutR;
+	int fadePos = self->fadeInPos;
+
+	const uint32_t rebufferThreshold = std::max<uint32_t>(256u, tgt > 0 ? static_cast<uint32_t>(tgt / 2) : 1024u);
+
+	if (self->wasUnderrun && avail < rebufferThreshold)
+	{
+		// Stay smoothly silenced until ring refills to half-target to prevent underrun chatter.
+		for (int32_t i = 0; i < numFrames; ++i)
 		{
-			memcpy(out + firstPart * 2,
-			       &self->ringBuffer[0],
-			       static_cast<size_t>(secondPart) * 2 * sizeof(int16_t));
+			lastL *= 0.94f;
+			lastR *= 0.94f;
+			prevOutL = lastL;
+			prevOutR = lastR;
+			out[i * 2] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(lastL * 32767.0f)), -32768, 32767));
+			out[i * 2 + 1] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(lastR * 32767.0f)), -32768, 32767));
 		}
-		self->readPos = (self->readPos + toCopy) % kRingCapacityFrames;
-		self->bufferedFrames -= toCopy;
+		self->lastOutL = (std::fabs(lastL) < 1e-5f) ? 0.0f : lastL;
+		self->lastOutR = (std::fabs(lastR) < 1e-5f) ? 0.0f : lastR;
+		self->dcPrevOutL = prevOutL;
+		self->dcPrevOutR = prevOutR;
+		return AAUDIO_CALLBACK_RESULT_CONTINUE;
 	}
-	if (toCopy < numFrames)
+	if (self->wasUnderrun)
 	{
-		memset(out + toCopy * 2, 0, static_cast<size_t>(numFrames - toCopy) * 2 * sizeof(int16_t));
+		self->wasUnderrun = false;
+		fadePos = 0;
 	}
+
+	auto softClip = [](float s) -> float {
+		const float as = std::fabs(s);
+		if (as > 0.90f)
+			return std::copysign(0.90f + 0.095f * std::tanh((as - 0.90f) / 0.095f), s);
+		return s;
+	};
+
+	for (int32_t i = 0; i < numFrames; ++i)
+	{
+		if (avail >= 4u && !self->wasUnderrun)
+		{
+			// 4-point Hermite indices
+			const uint32_t i0 = (r) & kRingMask;
+			const uint32_t i1 = (r + 1u) & kRingMask;
+			const uint32_t i2 = (r + 2u) & kRingMask;
+			const uint32_t i3 = (r + 3u) & kRingMask;
+
+			const float t = static_cast<float>(frac);
+			const float xL = Hermite4(
+				ring[i0 * 2] * kInv32768,
+				ring[i1 * 2] * kInv32768,
+				ring[i2 * 2] * kInv32768,
+				ring[i3 * 2] * kInv32768, t);
+			const float xR = Hermite4(
+				ring[i0 * 2 + 1] * kInv32768,
+				ring[i1 * 2 + 1] * kInv32768,
+				ring[i2 * 2 + 1] * kInv32768,
+				ring[i3 * 2 + 1] * kInv32768, t);
+
+			// 1st-order DC blocker
+			float yL = xL - prevInL + kDcAlpha * prevOutL;
+			float yR = xR - prevInR + kDcAlpha * prevOutR;
+			prevInL = xL;
+			prevInR = xR;
+			prevOutL = yL;
+			prevOutR = yR;
+
+			// Always advance Warm Analog LPF (360Hz +4.8dB warm shelf + 4-pole 24dB/oct 3.6kHz LPF + analog saturation)
+			shL += shAlpha * (yL - shL);
+			shR += shAlpha * (yR - shR);
+			const float warmInL = (yL + 0.85f * shL) * 0.84f;
+			const float warmInR = (yR + 0.85f * shR) * 0.84f;
+			const float s1L = b10 * warmInL + z11L;
+			z11L = b11 * warmInL - a11 * s1L + z12L;
+			z12L = b12 * warmInL - a12 * s1L;
+			const float s2L = b20 * s1L + z21L;
+			z21L = b21 * s1L - a21 * s2L + z22L;
+			z22L = b22 * s1L - a22 * s2L;
+
+			const float s1R = b10 * warmInR + z11R;
+			z11R = b11 * warmInR - a11 * s1R + z12R;
+			z12R = b12 * warmInR - a12 * s1R;
+			const float s2R = b20 * s1R + z21R;
+			z21R = b21 * s1R - a21 * s2R + z22R;
+			z22R = b22 * s1R - a22 * s2R;
+
+			if (useWarmLpf)
+			{
+				yL = std::tanh(s2L * 1.32f) * 0.90f;
+				yR = std::tanh(s2R * 1.32f) * 0.90f;
+			}
+
+			// Always advance internal chassis mono speaker filter for click-free toggling
+			const float monoSum = (yL + yR) * 0.50f;
+			mHpLp += mHpAlpha * (monoSum - mHpLp);
+			const float cabHp = monoSum - mHpLp;
+			const float boxMid = mbpB0 * cabHp + mbpZ1;
+			mbpZ1 = -mbpA1 * boxMid + mbpZ2;
+			mbpZ2 = mbpB2 * cabHp - mbpA2 * boxMid;
+			const float cabMix = cabHp + 0.95f * boxMid;
+			const float coneOut = mcB0 * cabMix + mcZ1;
+			mcZ1 = mcB1 * cabMix - mcA1 * coneOut + mcZ2;
+			mcZ2 = mcB2 * cabMix - mcA2 * coneOut;
+
+			if (useMono)
+			{
+				const float spk = std::tanh(coneOut * 1.05f) * 0.78f;
+				yL = spk;
+				yR = spk;
+			}
+
+			// Smooth analog soft-knee saturation guard above 0.90 (-0.9 dBFS)
+			yL = softClip(yL);
+			yR = softClip(yR);
+
+			if (fadePos < kFadeSamples)
+			{
+				const float g = static_cast<float>(fadePos + 1) / static_cast<float>(kFadeSamples);
+				yL *= g;
+				yR *= g;
+				++fadePos;
+			}
+
+			lastL = yL;
+			lastR = yR;
+
+			out[i * 2] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(yL * 32767.0f)), -32768, 32767));
+			out[i * 2 + 1] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(yR * 32767.0f)), -32768, 32767));
+
+			frac += step;
+			const uint32_t adv = static_cast<uint32_t>(frac);
+			if (adv > 0u)
+			{
+				frac -= static_cast<double>(adv);
+				const uint32_t safeAdv = std::min(adv, avail);
+				r += safeAdv;
+				avail -= safeAdv;
+			}
+		}
+		else
+		{
+			// Smooth exponential decay on underrun to avoid clicks
+			self->wasUnderrun = true;
+			lastL *= 0.94f;
+			lastR *= 0.94f;
+			prevOutL = lastL;
+			prevOutR = lastR;
+			out[i * 2] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(lastL * 32767.0f)), -32768, 32767));
+			out[i * 2 + 1] = static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(lastR * 32767.0f)), -32768, 32767));
+		}
+	}
+
+	self->readIdx.store(r, std::memory_order_release);
+	self->fracPos = frac;
+	self->dcPrevInL = prevInL;
+	self->dcPrevInR = prevInR;
+	self->dcPrevOutL = prevOutL;
+	self->dcPrevOutR = prevOutR;
+	self->shelfStateL = shL;
+	self->shelfStateR = shR;
+	self->lpf1Z1L = z11L; self->lpf1Z2L = z12L; self->lpf1Z1R = z11R; self->lpf1Z2R = z12R;
+	self->lpf2Z1L = z21L; self->lpf2Z2L = z22L; self->lpf2Z1R = z21R; self->lpf2Z2R = z22R;
+	self->monoHpfLpState = mHpLp;
+	self->monoBpZ1 = mbpZ1; self->monoBpZ2 = mbpZ2;
+	self->monoConeZ1 = mcZ1; self->monoConeZ2 = mcZ2;
+	self->lastOutL = lastL;
+	self->lastOutR = lastR;
+	self->fadeInPos = fadePos;
+
 	return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 

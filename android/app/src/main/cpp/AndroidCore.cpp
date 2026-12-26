@@ -7,6 +7,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <strings.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -23,6 +24,7 @@ extern "C" {
 #include <io/dmac.h>
 #include <nevent.h>
 #include <vram/scrndraw.h>
+#include <vram/maketext.h>
 #include <sound/sound.h>
 #include <sound/s98.h>
 #include <sound/fmboard.h>
@@ -651,12 +653,6 @@ uint64_t AndroidCore::NowUs()
 
 void AndroidCore::ConfigureFontPathLocked()
 {
-	if (!fontOverridePath.empty() && access(fontOverridePath.c_str(), R_OK) == 0)
-	{
-		milstr_ncpy(np2cfg.fontfile, fontOverridePath.c_str(), sizeof(np2cfg.fontfile));
-		return;
-	}
-
 	std::string found;
 	if (FileExistsCaseInsensitive(romDirectory, "font.bmp", &found) ||
 	    FileExistsCaseInsensitive(romDirectory, "FONT.ROM", &found) ||
@@ -667,6 +663,142 @@ void AndroidCore::ConfigureFontPathLocked()
 	else
 	{
 		np2cfg.fontfile[0] = '\0';
+	}
+}
+
+namespace {
+
+inline bool IsGaijiOffset(uint32_t off)
+{
+	return off < 0x80000u && ((off & 0x7FFu) >= 0x560u && (off & 0x7FFu) < 0x580u);
+}
+
+} // namespace
+
+void AndroidCore::CaptureBaseFontRomLocked()
+{
+	baseFontRom.assign(fontrom, fontrom + FONTMEMORYSIZE);
+}
+
+void AndroidCore::ApplyUdFontOverlayLocked()
+{
+	if (baseFontRom.size() != FONTMEMORYSIZE)
+		return;
+
+	constexpr uint32_t kFontSize = FONTMEMORYSIZE; // 0x84000
+	constexpr uint32_t kMaskSize = kFontSize / 8u / 8u; // 0x2100
+
+	auto restoreBase = [&]() {
+		for (uint32_t chunk = 0; chunk < kFontSize / 8u; ++chunk)
+		{
+			const uint32_t base = chunk * 8u;
+			if (!IsGaijiOffset(base))
+			{
+				std::memcpy(fontrom + base, baseFontRom.data() + base, 8);
+			}
+		}
+	};
+
+	auto triggerRedraw = [&]() {
+		tramflag.renewal = 1;
+		cgwindow.writable |= 0x80;
+		gdcs.textdisp |= GDCSCRN_ALLDRAW2;
+		gdcs.grphdisp |= GDCSCRN_ALLDRAW2;
+		scrndraw_redraw();
+	};
+
+	if (!udFontEnabled || udFontBinPath.empty())
+	{
+		restoreBase();
+		triggerRedraw();
+		__android_log_print(ANDROID_LOG_INFO, "NP2Core", "PC-98 UD Font: OFF (restored base font)");
+		return;
+	}
+
+	if (loadedUdFontBinPath != udFontBinPath ||
+	    udFontData.size() != kFontSize ||
+	    udFontMask.size() != kMaskSize)
+	{
+		FILE* fp = std::fopen(udFontBinPath.c_str(), "rb");
+		if (!fp)
+		{
+			__android_log_print(ANDROID_LOG_WARN, "NP2Core", "PC-98 UD Font: failed to open '%s'", udFontBinPath.c_str());
+			restoreBase();
+			triggerRedraw();
+			return;
+		}
+		std::vector<uint8_t> data(kFontSize);
+		std::vector<uint8_t> mask(kMaskSize);
+		const size_t nData = std::fread(data.data(), 1, kFontSize, fp);
+		const size_t nMask = std::fread(mask.data(), 1, kMaskSize, fp);
+		std::fclose(fp);
+		if (nData != kFontSize || nMask != kMaskSize)
+		{
+			__android_log_print(ANDROID_LOG_WARN, "NP2Core",
+				"PC-98 UD Font: short read (%zu + %zu != %u)", nData, nMask, kFontSize + kMaskSize);
+			restoreBase();
+			triggerRedraw();
+			return;
+		}
+		udFontData.swap(data);
+		udFontMask.swap(mask);
+		loadedUdFontBinPath = udFontBinPath;
+	}
+
+	for (uint32_t chunk = 0; chunk < kFontSize / 8u; ++chunk)
+	{
+		const uint32_t base = chunk * 8u;
+		if (IsGaijiOffset(base))
+			continue;
+		const bool masked = (udFontMask[chunk >> 3] & (1u << (chunk & 7u))) != 0;
+		const uint8_t* src = masked ? (udFontData.data() + base) : (baseFontRom.data() + base);
+		std::memcpy(fontrom + base, src, 8);
+	}
+
+	// Fallback for HLE-only users (base Ku 8 keisen all zeros): use UD Ku 8 box-drawing lines if base is empty.
+	for (uint32_t l = 0x21u; l <= 0x40u; ++l)
+	{
+		const uint32_t offL = (l << 12) + ((0x28u - 0x20u) << 4);
+		const uint32_t offR = offL + 0x800u;
+		bool baseEmpty = true;
+		for (uint32_t y = 0; y < 16u; ++y)
+		{
+			if (baseFontRom[offL + y] != 0 || baseFontRom[offR + y] != 0)
+			{
+				baseEmpty = false;
+				break;
+			}
+		}
+		if (!baseEmpty)
+			continue;
+		bool udHasInk = false;
+		for (uint32_t y = 0; y < 16u; ++y)
+		{
+			if (udFontData[offL + y] != 0 || udFontData[offR + y] != 0)
+			{
+				udHasInk = true;
+				break;
+			}
+		}
+		if (udHasInk)
+		{
+			std::memcpy(fontrom + offL, udFontData.data() + offL, 16);
+			std::memcpy(fontrom + offR, udFontData.data() + offR, 16);
+		}
+	}
+
+	triggerRedraw();
+	__android_log_print(ANDROID_LOG_INFO, "NP2Core", "PC-98 UD Font: ON (applied masked overlay)");
+}
+
+void AndroidCore::SetUdFontConfig(bool enabled, const char* path)
+{
+	UiVmLock lock(vmMutex, vmMutexWaiters);
+	udFontEnabled = enabled;
+	udFontBinPath = path ? path : "";
+	if (initialized.load(std::memory_order_acquire))
+	{
+		ApplyUdFontOverlayLocked();
 	}
 }
 
@@ -693,13 +825,6 @@ void AndroidCore::RefreshRomStatusLocked(const std::string& dir)
 			mask |= ROM_RHYTHM;
 	}
 	cachedRomStatusMask.store(mask, std::memory_order_release);
-}
-
-void AndroidCore::SetFontOverridePath(const char* path)
-{
-	UiVmLock lock(vmMutex, vmMutexWaiters);
-	fontOverridePath = path ? path : "";
-	ConfigureFontPathLocked();
 }
 
 void AndroidCore::SetRomDir(const char* romDir)
@@ -743,9 +868,10 @@ void AndroidCore::ReloadRomsAndReset()
 			android_opna_timer_set_scale(1);
 			font_load(np2cfg.fontfile, TRUE, np2cfg.fontface);
 			loadedFontFile = np2cfg.fontfile;
+			CaptureBaseFontRomLocked();
 			pccore_cfgupdate();
 			pccore_reset();
-			scrndraw_redraw();
+			ApplyUdFontOverlayLocked();
 			vmClockEpoch.fetch_add(1, std::memory_order_acq_rel);
 		}
 	}
@@ -840,6 +966,8 @@ bool AndroidCore::Init(const char* romDir)
 
 	scrndraw_redraw();
 	pccore_reset();
+	CaptureBaseFontRomLocked();
+	ApplyUdFontOverlayLocked();
 
 	if (!soundDev.Init(44100))
 	{
@@ -897,10 +1025,11 @@ void AndroidCore::Reset()
 	{
 		font_load(np2cfg.fontfile, TRUE, np2cfg.fontface);
 		loadedFontFile = np2cfg.fontfile;
+		CaptureBaseFontRomLocked();
 	}
 	pccore_cfgupdate();
 	pccore_reset();
-	scrndraw_redraw();
+	ApplyUdFontOverlayLocked();
 	vmClockEpoch.fetch_add(1, std::memory_order_acq_rel);
 }
 
@@ -928,11 +1057,12 @@ void AndroidCore::ApplyLiveClockAndAudioScaleLocked(uint32_t targetMultiple, int
 		gdc_updateclock();
 	}
 
+	sound_sync();
 	sound_changeclock();
 	if (audioSpeedDiv > 1)
 	{
 		UINT32 div = static_cast<UINT32>(audioSpeedDiv);
-		if (soundcfg.hzbase >= div)
+		if (soundcfg.hzbase >= div && (soundcfg.hzbase % div) == 0)
 			soundcfg.hzbase /= div;
 		else
 			soundcfg.clockbase *= div;
@@ -1014,15 +1144,18 @@ void AndroidCore::OnHddAccess(uint8_t drv)
 
 void AndroidCore::EmulationThreadMain()
 {
+	setpriority(PRIO_PROCESS, 0, -4);
 	constexpr int64_t kFramePeriodUs = 17730; // ~56.4 Hz PC-98 frame period
 	int16_t audioScratch[1024 * 2];
 	uint64_t nextFrameDeadline = NowUs() + kFramePeriodUs;
 
 	int appliedMode = SPEED_NORMAL;
 	uint32_t appliedEpoch = vmClockEpoch.load(std::memory_order_acquire);
-	uint32_t ffMultiple = 16;
+	uint32_t ffMultiple = 12;
 	int64_t avgFfExecUs = 10000;
 	int ffAdaptCounter = 0;
+	int ffFastStreak = 0;
+	int ffDrawCounter = 0;
 
 	uint64_t speedWindowStartUs = NowUs();
 	uint32_t speedWindowFrames = 0;
@@ -1059,6 +1192,7 @@ void AndroidCore::EmulationThreadMain()
 		uint32_t epoch = vmClockEpoch.load(std::memory_order_acquire);
 		if (mode != appliedMode || epoch != appliedEpoch)
 		{
+			soundDev.SetFastForwardDrc(mode == SPEED_FF_2X_BGM);
 			{
 				std::lock_guard<std::recursive_mutex> lock(vmMutex);
 				if (appliedMode == SPEED_SKIP_MAX && mode != SPEED_SKIP_MAX)
@@ -1072,9 +1206,11 @@ void AndroidCore::EmulationThreadMain()
 				}
 				else if (mode == SPEED_FF_2X_BGM)
 				{
-					ffMultiple = std::min<uint32_t>(np2cfg.multiple, 16u);
+					ffMultiple = std::min<uint32_t>(np2cfg.multiple, 12u);
 					avgFfExecUs = 10000;
 					ffAdaptCounter = 0;
+					ffFastStreak = 0;
+					ffDrawCounter = 0;
 					ApplyLiveClockAndAudioScaleLocked(ffMultiple, 2);
 				}
 				else if (mode == SPEED_SKIP_MAX)
@@ -1126,6 +1262,7 @@ void AndroidCore::EmulationThreadMain()
 		int pulledFrames = 0;
 		if (mode == SPEED_FF_2X_BGM)
 		{
+			const bool drawThisIter = ((ffDrawCounter++ & 1) == 0);
 			uint64_t t0 = NowUs();
 			{
 				std::lock_guard<std::recursive_mutex> lock(vmMutex);
@@ -1133,7 +1270,7 @@ void AndroidCore::EmulationThreadMain()
 				joymng_sync();
 				pccore_exec(FALSE);
 				joymng_sync();
-				pccore_exec(TRUE);
+				pccore_exec(drawThisIter ? TRUE : FALSE);
 				pulledFrames = np2_android_pull_audio(audioScratch, 1024);
 			}
 			uint64_t execUs = NowUs() - t0;
@@ -1144,19 +1281,28 @@ void AndroidCore::EmulationThreadMain()
 			recordEmulatedFrames(2);
 
 			avgFfExecUs = (avgFfExecUs * 7 + static_cast<int64_t>(execUs)) / 8;
-			if (++ffAdaptCounter >= 10)
+			if (++ffAdaptCounter >= 5)
 			{
 				ffAdaptCounter = 0;
-				uint32_t maxFfMult = std::min<uint32_t>(np2cfg.multiple, 27u);
-				uint32_t minFfMult = std::min<uint32_t>(np2cfg.multiple, 6u);
+				const uint32_t minFfMult = std::min<uint32_t>(np2cfg.multiple, 4u);
+				const uint32_t maxFfMult = std::min<uint32_t>(np2cfg.multiple, 16u);
 				uint32_t nextMult = ffMultiple;
-				if (avgFfExecUs > 15500 && ffMultiple > minFfMult)
+				if (avgFfExecUs > 13500 && ffMultiple > minFfMult)
 				{
-					nextMult = std::max<uint32_t>(minFfMult, (ffMultiple > 2) ? (ffMultiple - 2u) : minFfMult);
+					nextMult = std::max<uint32_t>(minFfMult, (ffMultiple > 2u) ? (ffMultiple - 2u) : minFfMult);
+					ffFastStreak = 0;
 				}
-				else if (avgFfExecUs < 10500 && ffMultiple < maxFfMult)
+				else if (avgFfExecUs < 6500 && ffMultiple < maxFfMult)
 				{
-					nextMult = std::min<uint32_t>(maxFfMult, ffMultiple + 1u);
+					if (++ffFastStreak >= 30)
+					{
+						nextMult = std::min<uint32_t>(maxFfMult, ffMultiple + 1u);
+						ffFastStreak = 0;
+					}
+				}
+				else
+				{
+					ffFastStreak = 0;
 				}
 				if (nextMult != ffMultiple)
 				{
@@ -1211,25 +1357,34 @@ void AndroidCore::EmulationThreadMain()
 			recordEmulatedFrames(1);
 		}
 
-		// Gentle audio-queue-aware pacing to keep ~65ms buffered (~2900 frames)
-		int buffered = soundDev.GetBufferedFrames();
-		int64_t adjustUs = 0;
-		if (buffered < 1800)
-			adjustUs = -1200;
-		else if (buffered > 4200)
-			adjustUs = +1200;
+		// Audio-driven + deadline catch-up pacing anchored to AndroidSound target queue
+		const int buffered = soundDev.GetBufferedFrames();
+		const int tgt = soundDev.GetTargetFrames();
+		if (buffered < tgt - 782)
+		{
+			// Buffer dipped by >= 1 frame (e.g. after heavy disk/HDI I/O): catch up immediately without sleeping
+			nextFrameDeadline = NowUs() + kFramePeriodUs;
+		}
+		else
+		{
+			int64_t adjustUs = 0;
+			if (buffered > tgt + 1564)
+				adjustUs = +2000;
+			else if (buffered < tgt - 256)
+				adjustUs = -1500;
 
-		uint64_t now = NowUs();
-		int64_t sleepUs = static_cast<int64_t>(nextFrameDeadline) - static_cast<int64_t>(now) + adjustUs;
-		if (sleepUs > 500 && sleepUs < 50000)
-		{
-			std::this_thread::sleep_for(std::chrono::microseconds(sleepUs));
+			uint64_t now = NowUs();
+			int64_t sleepUs = static_cast<int64_t>(nextFrameDeadline) - static_cast<int64_t>(now) + adjustUs;
+			if (sleepUs > 500 && sleepUs < 50000)
+			{
+				std::this_thread::sleep_for(std::chrono::microseconds(sleepUs));
+			}
+			else if (sleepUs < -40000)
+			{
+				nextFrameDeadline = NowUs();
+			}
+			nextFrameDeadline += kFramePeriodUs;
 		}
-		else if (sleepUs < -40000)
-		{
-			nextFrameDeadline = NowUs();
-		}
-		nextFrameDeadline += kFramePeriodUs;
 	}
 }
 
@@ -1708,6 +1863,11 @@ void AndroidCore::FlushPendingInputsLocked()
 		if ((btnVal & 2) != (prev & 2))
 			mousemng_buttonevent((btnVal & 2) ? MOUSEMNG_RIGHTDOWN : MOUSEMNG_RIGHTUP);
 	}
+}
+
+void AndroidCore::SetAudioConfig(bool warmLpf, bool monoOutput)
+{
+	soundDev.SetDspConfig(warmLpf, monoOutput);
 }
 
 void AndroidCore::SetKey(int source, int scancode, bool pressed)

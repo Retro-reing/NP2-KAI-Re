@@ -71,11 +71,11 @@ class MainActivity : AppCompatActivity(), EmulatorController.StateListener {
     private val stateSaveFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             val ok = EmulatorController.setStateSaveFolder(this, uri)
-            val en = prefs.isEnglish
+            val lang = prefs.uiLanguage
             Toast.makeText(
                 this,
-                if (ok) UiStrings.t(en, "ステート保存先フォルダを設定しました", "State save folder updated")
-                else UiStrings.t(en, "このフォルダへの書込権限を取得できませんでした", "Failed to get write permission for folder"),
+                if (ok) UiStrings.t(lang, "ステート保存先フォルダを設定しました", "State save folder updated", "已设置即时存档文件夹")
+                else UiStrings.t(lang, "このフォルダへの書込権限を取得できませんでした", "Failed to get write permission for folder", "无法获取该文件夹的写入权限"),
                 Toast.LENGTH_SHORT
             ).show()
             singleControlDeck?.refreshState()
@@ -157,7 +157,7 @@ class MainActivity : AppCompatActivity(), EmulatorController.StateListener {
         toggleBottomBtn = ImageButton(this).apply {
             setImageResource(R.drawable.ic_keyboard)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = "キーボード"
+            contentDescription = UiStrings.t(prefs.uiLanguage, "キーボード", "Keyboard", "键盘")
             setPadding(dp(6), dp(4), dp(6), dp(4))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#2563EB"))
@@ -279,14 +279,17 @@ class MainActivity : AppCompatActivity(), EmulatorController.StateListener {
                     deck.refreshState()
                 }
             }
+            for ((idx, btn) in singleTabButtons.withIndex()) {
+                ButtonTheme.apply(btn, ButtonTheme.Role.EXCLUSIVE, idx == tab, resources.displayMetrics.density)
+            }
         }
 
         singleTabButtons.clear()
-        val en = prefs.isEnglish
+        val lang = prefs.uiLanguage
         val tabs = listOf(
-            0 to UiStrings.t(en, "キーボード", "Keyboard"),
-            1 to UiStrings.t(en, "タッチパッド", "Touchpad"),
-            2 to UiStrings.t(en, "DISK・設定", "DISK / Settings")
+            0 to UiStrings.t(lang, "キーボード", "Keyboard", "键盘"),
+            1 to UiStrings.t(lang, "タッチパッド", "Touchpad", "触控板"),
+            2 to UiStrings.t(lang, "DISK・設定", "DISK / Settings", "磁盘 / 设置")
         )
         for ((idx, label) in tabs) {
             val b = Button(this).apply {
@@ -294,12 +297,12 @@ class MainActivity : AppCompatActivity(), EmulatorController.StateListener {
                 textSize = 11f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
-                setBackgroundColor(Color.parseColor("#1E293B"))
                 minHeight = dp(30)
                 minimumHeight = dp(30)
                 setPadding(dp(8), dp(2), dp(8), dp(2))
                 setOnClickListener { selectTab(idx) }
             }
+            ButtonTheme.apply(b, ButtonTheme.Role.EXCLUSIVE, idx == prefs.bottomTab, resources.displayMetrics.density)
             singleTabButtons.add(b)
             tabStrip.addView(b, LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(4) })
         }
@@ -342,12 +345,14 @@ class MainActivity : AppCompatActivity(), EmulatorController.StateListener {
 
     override fun onEmulatorStateChanged() {
         uiHandler.post {
-            val en = prefs.isEnglish
+            val lang = prefs.uiLanguage
             if (singleTabButtons.size >= 3) {
-                singleTabButtons[0].text = UiStrings.t(en, "キーボード", "Keyboard")
-                singleTabButtons[1].text = UiStrings.t(en, "タッチパッド", "Touchpad")
-                singleTabButtons[2].text = UiStrings.t(en, "DISK・設定", "DISK / Settings")
+                singleTabButtons[0].text = UiStrings.t(lang, "キーボード", "Keyboard", "键盘")
+                singleTabButtons[1].text = UiStrings.t(lang, "タッチパッド", "Touchpad", "触控板")
+                singleTabButtons[2].text = UiStrings.t(lang, "DISK・設定", "DISK / Settings", "磁盘 / 设置")
             }
+            toggleBottomBtn.contentDescription = UiStrings.t(lang, "キーボード", "Keyboard", "键盘")
+            singleTouchpadView?.invalidate()
             singleControlDeck?.refreshState()
         }
     }

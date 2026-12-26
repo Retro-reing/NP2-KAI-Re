@@ -76,11 +76,11 @@ class KeyboardActivity : AppCompatActivity(), EmulatorController.StateListener {
     private val stateSaveFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             val ok = EmulatorController.setStateSaveFolder(this, uri)
-            val en = prefs.isEnglish
+            val lang = prefs.uiLanguage
             Toast.makeText(
                 this,
-                if (ok) UiStrings.t(en, "ステート保存先フォルダを設定しました", "State save folder updated")
-                else UiStrings.t(en, "このフォルダへの書込権限を取得できませんでした", "Failed to get write permission for folder"),
+                if (ok) UiStrings.t(lang, "ステート保存先フォルダを設定しました", "State save folder updated", "已设置即时存档文件夹")
+                else UiStrings.t(lang, "このフォルダへの書込権限を取得できませんでした", "Failed to get write permission for folder", "无法获取该文件夹的写入权限"),
                 Toast.LENGTH_SHORT
             ).show()
             controlDeck.refreshState()
@@ -130,12 +130,8 @@ class KeyboardActivity : AppCompatActivity(), EmulatorController.StateListener {
         }
     }
 
-    private fun styleTopBtn(btn: Button, active: Boolean, activeColor: String = "#2563EB") {
-        btn.background = GradientDrawable().apply {
-            setColor(Color.parseColor(if (active) activeColor else "#1E2532"))
-            cornerRadius = dp(6).toFloat()
-            setStroke(1, Color.parseColor(if (active) "#60A5FA" else "#334155"))
-        }
+    private fun styleTopBtn(btn: Button, active: Boolean) {
+        ButtonTheme.apply(btn, ButtonTheme.Role.EXCLUSIVE, active, resources.displayMetrics.density)
     }
 
     private fun buildLayout() {
@@ -160,10 +156,10 @@ class KeyboardActivity : AppCompatActivity(), EmulatorController.StateListener {
             setPadding(0, 0, dp(8), 0)
         }
 
-        val en = prefs.isEnglish
-        tabKbBtn = makeTopBtn(UiStrings.t(en, "キーボード", "Keyboard")) { selectTab(0) }
-        tabPadBtn = makeTopBtn(UiStrings.t(en, "タッチパッド", "Touchpad")) { selectTab(1) }
-        tabDeckBtn = makeTopBtn(UiStrings.t(en, "DISK・設定", "DISK / Settings")) { selectTab(2) }
+        val lang = prefs.uiLanguage
+        tabKbBtn = makeTopBtn(UiStrings.t(lang, "キーボード", "Keyboard", "键盘")) { selectTab(0) }
+        tabPadBtn = makeTopBtn(UiStrings.t(lang, "タッチパッド", "Touchpad", "触控板")) { selectTab(1) }
+        tabDeckBtn = makeTopBtn(UiStrings.t(lang, "DISK・設定", "DISK / Settings", "磁盘 / 设置")) { selectTab(2) }
 
         topBar.addView(driveLampView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(4)
@@ -333,19 +329,20 @@ class KeyboardActivity : AppCompatActivity(), EmulatorController.StateListener {
             )
         } else {
             val f = EmulatorController.FILTERS.firstOrNull { it.id == prefs.filterId }
-            val name = f?.let { UiStrings.filterName(it, prefs.isEnglish) } ?: ""
+            val name = f?.let { UiStrings.filterName(it, prefs.uiLanguage) } ?: ""
             filterBadgeLabel.text = name.substringBefore(" (")
             filterBadgeLabel.setTextColor(Color.parseColor("#93C5FD"))
         }
     }
 
     private fun refreshTopBar() {
-        val en = prefs.isEnglish
-        tabKbBtn.text = UiStrings.t(en, "キーボード", "Keyboard")
-        tabPadBtn.text = UiStrings.t(en, "タッチパッド", "Touchpad")
-        tabDeckBtn.text = UiStrings.t(en, "DISK・設定", "DISK / Settings")
+        val lang = prefs.uiLanguage
+        tabKbBtn.text = UiStrings.t(lang, "キーボード", "Keyboard", "键盘")
+        tabPadBtn.text = UiStrings.t(lang, "タッチパッド", "Touchpad", "触控板")
+        tabDeckBtn.text = UiStrings.t(lang, "DISK・設定", "DISK / Settings", "磁盘 / 设置")
         updateSpeedIndicator()
         updateClockAndBattery(force = true)
+        touchpadView.invalidate()
         controlDeck.refreshState()
     }
 

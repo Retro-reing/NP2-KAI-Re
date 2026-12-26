@@ -74,7 +74,8 @@ object NP2Native {
 
     @JvmStatic external fun nativeInit(romDir: String): Boolean
     @JvmStatic external fun nativeSetRomDir(romDir: String)
-    @JvmStatic external fun nativeSetFontOverridePath(path: String)
+    @JvmStatic external fun nativeSetUdFontConfig(enabled: Boolean, path: String)
+    @JvmStatic external fun nativeSetAudioConfig(warmLpf: Boolean, monoOutput: Boolean)
     @JvmStatic external fun nativeReloadRomsAndReset()
     @JvmStatic external fun nativeShutdown()
     @JvmStatic external fun nativeReset()

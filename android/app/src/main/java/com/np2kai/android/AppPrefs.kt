@@ -126,10 +126,22 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("gdc_5mhz", true)
         set(v) = prefs.edit().putBoolean("gdc_5mhz", v).apply()
 
-    // 0 = BIOS folder font, 1 = BIZ UD Gothic
+    // Audio DSP live toggles
+    var warmLpf: Boolean
+        get() = prefs.getBoolean("warm_lpf", true)
+        set(v) = prefs.edit().putBoolean("warm_lpf", v).apply()
+
+    var monoAudio: Boolean
+        get() = prefs.getBoolean("mono_audio", false)
+        set(v) = prefs.edit().putBoolean("mono_audio", v).apply()
+
+    // 0 = BIOS folder font, 1 = BIZ UD Gothic (defaults to UD when BIOS/FONT not loaded)
     var fontSource: Int
-        get() = prefs.getInt("font_source", NP2Native.FONT_SOURCE_BIOS).coerceIn(0, 1)
+        get() = prefs.getInt("font_source", NP2Native.FONT_SOURCE_BIZUD).coerceIn(0, 1)
         set(v) = prefs.edit().putInt("font_source", v.coerceIn(0, 1)).apply()
+
+    val isFontSourceUserSet: Boolean
+        get() = prefs.contains("font_source")
 
     // 0 = JoyPad, 1 = Numpad 8/2/4/6 + Z/X/Space/RET, 2 = Cursor + Space/RET/ESC/Shift, 3 = Numpad + Space/RET/Z/X
     var gamepadMode: Int
@@ -188,11 +200,14 @@ class AppPrefs(context: Context) {
             else prefs.edit().putString("fdd1_folder_uri", v).apply()
         }
 
-    // 0 = Japanese, 1 = English
+    // 0 = Japanese, 1 = English, 2 = Simplified Chinese
     var uiLanguage: Int
-        get() = prefs.getInt("ui_language", 0).coerceIn(0, 1)
-        set(v) = prefs.edit().putInt("ui_language", v.coerceIn(0, 1)).apply()
+        get() = prefs.getInt("ui_language", 0).coerceIn(0, 2)
+        set(v) = prefs.edit().putInt("ui_language", v.coerceIn(0, 2)).apply()
 
     val isEnglish: Boolean
         get() = uiLanguage == 1
+
+    val isChinese: Boolean
+        get() = uiLanguage == 2
 }

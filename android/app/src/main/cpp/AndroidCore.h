@@ -21,7 +21,7 @@ public:
 
 	bool Init(const char* romDir);
 	void SetRomDir(const char* romDir);
-	void SetFontOverridePath(const char* path);
+	void SetUdFontConfig(bool enabled, const char* path);
 	void ReloadRomsAndReset();
 	void Cleanup();
 	void Reset();
@@ -55,6 +55,8 @@ public:
 		bool gdc5MHz,
 		int extMemMb);
 
+	void SetAudioConfig(bool warmLpf, bool monoOutput);
+
 	void SetKey(int source, int scancode, bool pressed);
 	bool ToggleLockKey(int scancode);
 	void ClearKeys(int source);
@@ -86,6 +88,8 @@ private:
 	void EmulationThreadMain();
 	void FlushPendingInputsLocked();
 	void ConfigureFontPathLocked();
+	void CaptureBaseFontRomLocked();
+	void ApplyUdFontOverlayLocked();
 	void RefreshRomStatusLocked(const std::string& dir);
 	void ApplyLiveClockAndAudioScaleLocked(uint32_t targetMultiple, int audioSpeedDiv);
 	static uint64_t NowUs();
@@ -130,8 +134,13 @@ private:
 	int pendingMouseBtnMask;
 
 	std::string romDirectory;
-	std::string fontOverridePath;
 	std::string loadedFontFile;
+	bool udFontEnabled = false;
+	std::string udFontBinPath;
+	std::string loadedUdFontBinPath;
+	std::vector<uint8_t> baseFontRom;
+	std::vector<uint8_t> udFontData;
+	std::vector<uint8_t> udFontMask;
 	bool mouseEnabled;
 	int mouseBtnMask;
 

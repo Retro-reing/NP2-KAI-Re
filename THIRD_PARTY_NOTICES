@@ -23,15 +23,21 @@ All rights reserved.
 
 Licensed under the proprietary terms in the root LICENSE file (free for
 personal/non-commercial use via official GitHub download; automatic perpetual
-manufacturer bundling license per Covered Model upon providing 2 retail units
-or USD $1,000; no unauthorized forks, redistribution, or commercial bundling).
+manufacturer bundling license per Covered Model under the series-unified terms:
+  - Single title (1 title): 2 retail units OR USD $1,000
+  - Series bundle (2 titles): 2 retail units + USD $750 OR USD $1,800
+  - Series bundle (3 titles: PC-98 + PC-88 + X68000): 2 retail units + USD $1,500 OR USD $2,500
+  - Max 2 retail units per Covered Model across the entire Retro-reing series;
+no unauthorized forks, redistribution, or commercial bundling).
 
 Includes:
 - Dual-screen & single-screen Android UI (MainActivity, KeyboardActivity,
   ControlDeckView, PC98KeyboardView, PC98TouchpadView, DriveLampView,
-  DualDisplayManager, UiStrings)
+  DualDisplayManager, ButtonTheme, UiStrings — Japanese / English / Simplified Chinese)
 - OpenGL ES 3.0 renderer and shader suite (GLRenderer, Shaders.h)
-- AAudio sound output and lifecycle handling (AndroidSound)
+- AAudio sound output with DSP processing (Warm Analog LPF / Mono speaker voicing),
+  DC blocker, soft-knee clipper, and clickless fades (AndroidSound)
+- Live masked BIZ UDGothic CGROM overlay loader (AndroidCore / EmulatorController)
 - Clean-room POSIX/pthread semaphore (android_semaphore.c)
 - BGM-normal 2x Fast-Forward OPNA timer wrapper (android_opntimer.c)
 - Android SAF path persistence, per-ROM state saves, and USERDISK generator
@@ -105,8 +111,6 @@ Android integration notes for NP2 components:
   watchdog), nevent.c (zero/negative clock guards), sound/cs4231c.c (DMA
   underflow & bounds checks), and cbus/ideio.c (replace exit(1) with log +
   cmdabort).
-- bizud_font.bmp merges PC-98 control, semi-graphic, and box-drawing (keisen)
-  blocks from NP2kai-master/font/fontdata.res.
 
 -------------------------------------------------------------------------------
 4. MAME / ymfm BSD (sound/mamebsd)
@@ -259,12 +263,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 -------------------------------------------------------------------------------
-10. BIZ UDGothic (Modified 16x16 Bitmap Font: assets/fonts/bizud_font.bmp)
+10. BIZ UDGothic Font (SIL Open Font License 1.1: assets/fonts/pc98_bizud_font.zbin)
 -------------------------------------------------------------------------------
-assets/fonts/bizud_font.bmp is a MODIFIED VERSION (16x16 1bpp rasterized
-bitmap font with diagonal/curve de-jagging and NP2 PC-98 control/box-drawing
-glyphs) generated from BIZUDGothic-Regular.ttf by
-android/tools/generate_bizud_font.py.
+assets/fonts/pc98_bizud_font.zbin is a zlib-compressed masked CGROM overlay
+(8x8, 8x16, and 16x16 bitmap glyphs) rasterized from BIZ UDGothic Regular using
+Pillow FreeType grayscale antialiasing + thresholding (unified with X68K | Re)
+by android/tools/generate_bizud_font.py.
+
+Original control codes, NEC special blocks (0x29..0x2C), Gaiji (0x76..0x77),
+character graphics, unmapped regions, and JIS Ku 8 box-drawing lines remain
+preserved from the user's real BIOS font (with Ku 8 fallback when running
+HLE-only without a real font ROM).
 
 This modified bitmap font is distributed under the SIL Open Font License 1.1:
 
@@ -288,7 +297,7 @@ with others.
 
 The OFL allows the licensed fonts to be used, studied, modified and
 redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded, 
+fonts, including any derivative works, can be bundled, embedded,
 redistributed and/or sold with any software provided that any reserved
 names are not used by derivative works. The fonts and derivatives,
 however, cannot be released under any other type of license. The
@@ -359,5 +368,5 @@ OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
 COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
 INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
-OTHER DEALINGS IN THE FONT SOFTWARE.
+FROM, OUT OF OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE FONT
+SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.

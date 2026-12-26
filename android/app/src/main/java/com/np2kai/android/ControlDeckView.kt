@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Retro-reing <retro@nextwired.com>
 package com.np2kai.android
 
 import android.app.AlertDialog
@@ -64,6 +65,8 @@ class ControlDeckView @JvmOverloads constructor(
     private lateinit var pauseBtn: Button
     private lateinit var ffBtn: Button
     private lateinit var skipBtn: Button
+    private lateinit var monoBtn: Button
+    private lateinit var warmLpfBtn: Button
 
     // Collapsible filter detail controls
     private lateinit var detailToggleBtn: Button
@@ -92,7 +95,8 @@ class ControlDeckView @JvmOverloads constructor(
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun t(ja: String, enText: String): String = UiStrings.t(prefs.isEnglish, ja, enText)
+    private fun t(ja: String, enText: String, zhText: String): String =
+        UiStrings.t(prefs.uiLanguage, ja, enText, zhText)
 
     private fun makeCard(title: String): LinearLayout {
         val card = LinearLayout(context).apply {
@@ -187,12 +191,14 @@ class ControlDeckView @JvmOverloads constructor(
         }
     }
 
-    private fun styleChip(btn: Button, selected: Boolean, accentHex: String = "#2563EB") {
-        btn.background = GradientDrawable().apply {
-            setColor(Color.parseColor(if (selected) accentHex else "#262D3B"))
-            cornerRadius = dp(6).toFloat()
-            setStroke(1, Color.parseColor(if (selected) "#60A5FA" else "#3B465B"))
-        }
+    private fun styleRole(
+        btn: Button,
+        role: ButtonTheme.Role,
+        active: Boolean,
+        customBg: String? = null,
+        customStroke: String? = null
+    ) {
+        ButtonTheme.apply(btn, role, active, resources.displayMetrics.density, customBg, customStroke)
     }
 
     private fun styleSlotLamp(lamp: View, hasData: Boolean) {
@@ -237,13 +243,13 @@ class ControlDeckView @JvmOverloads constructor(
 
     private fun confirmSave(slot: Int) {
         AlertDialog.Builder(context)
-            .setMessage(t("Save${slot}にセーブしますか？", "Save state to Save${slot}?"))
+            .setMessage(t("Save${slot}にセーブしますか？", "Save state to Save${slot}?", "确定要保存到 Save${slot} 吗？"))
             .setPositiveButton("Yes") { _, _ ->
                 val ok = EmulatorController.saveSnapshotSlot(context, slot)
                 Toast.makeText(
                     context,
-                    if (ok) t("Save${slot}にステート保存しました", "Saved state to Save${slot}")
-                    else t("Save${slot}の保存に失敗しました", "Failed to save state to Save${slot}"),
+                    if (ok) t("Save${slot}にステート保存しました", "Saved state to Save${slot}", "已保存到 Save${slot}")
+                    else t("Save${slot}の保存に失敗しました", "Failed to save state to Save${slot}", "保存 Save${slot} 失败"),
                     Toast.LENGTH_SHORT
                 ).show()
                 refreshState()
@@ -254,14 +260,14 @@ class ControlDeckView @JvmOverloads constructor(
 
     private fun confirmLoad(slot: Int) {
         AlertDialog.Builder(context)
-            .setMessage(t("Save${slot}をロードしますか？", "Load state from Save${slot}?"))
+            .setMessage(t("Save${slot}をロードしますか？", "Load state from Save${slot}?", "确定要读取 Save${slot} 吗？"))
             .setPositiveButton("Yes") { _, _ ->
                 val msg = if (!EmulatorController.hasSnapshotSlot(context, slot)) {
-                    t("Save${slot}にセーブデータがありません", "No saved data in Save${slot}")
+                    t("Save${slot}にセーブデータがありません", "No saved data in Save${slot}", "Save${slot} 没有存档数据")
                 } else if (EmulatorController.loadSnapshotSlot(context, slot)) {
-                    t("Save${slot}をロードしました", "Loaded state from Save${slot}")
+                    t("Save${slot}をロードしました", "Loaded state from Save${slot}", "已读取 Save${slot}")
                 } else {
-                    t("Save${slot}のロードに失敗しました", "Failed to load state from Save${slot}")
+                    t("Save${slot}のロードに失敗しました", "Failed to load state from Save${slot}", "读取 Save${slot} 失败")
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 refreshState()
@@ -272,11 +278,12 @@ class ControlDeckView @JvmOverloads constructor(
 
     private fun confirmHardwareReboot(onConfirm: () -> Unit, onCancel: () -> Unit = {}) {
         AlertDialog.Builder(context)
-            .setTitle(t("再起動の確認", "Reboot Confirmation"))
+            .setTitle(t("再起動の確認", "Reboot Confirmation", "重启确认"))
             .setMessage(
                 t(
                     "本体設定を変更すると強制的に再起動します。よろしいですか？",
-                    "Changing hardware settings will force a reboot. Continue?"
+                    "Changing hardware settings will force a reboot. Continue?",
+                    "更改主机设置将强制重启，是否继续？"
                 )
             )
             .setPositiveButton("Yes") { _, _ ->
@@ -299,7 +306,11 @@ class ControlDeckView @JvmOverloads constructor(
             val ofl = context.assets.open("fonts/BIZUDGothic_OFL.txt").bufferedReader().use { it.readText() }
             "$base\n$ofl"
         } catch (e: Exception) {
-            t("ライセンス文書の読み込みに失敗しました: ${e.message}", "Failed to load license notices: ${e.message}")
+            t(
+                "ライセンス文書の読み込みに失敗しました: ${e.message}",
+                "Failed to load license notices: ${e.message}",
+                "读取许可证文件失败: ${e.message}"
+            )
         }
 
         val scroll = ScrollView(context)
@@ -315,7 +326,7 @@ class ControlDeckView @JvmOverloads constructor(
         scroll.addView(tv)
 
         AlertDialog.Builder(context)
-            .setTitle(t("ライセンス（LICENSE）/クレジット（CREDIT）", "Licenses / Credits"))
+            .setTitle(t("ライセンス（LICENSE）/クレジット（CREDIT）", "Licenses / Credits", "许可证 (LICENSE) / 致谢 (CREDIT)"))
             .setView(scroll)
             .setPositiveButton("OK", null)
             .show()
@@ -355,20 +366,20 @@ class ControlDeckView @JvmOverloads constructor(
         buildUi()
         if (detailExpanded) {
             detailPanel.visibility = View.VISIBLE
-            detailToggleBtn.text = t("画像の詳細設定 ▲", "Display Details ▲")
+            detailToggleBtn.text = t("画像の詳細設定 ▲", "Display Details ▲", "画面详细设置 ▲")
         }
         refreshState()
         post { scrollTo(0, savedScrollY) }
     }
 
     private fun buildUi() {
-        val en = prefs.isEnglish
-        builtLang = prefs.uiLanguage
+        val lang = prefs.uiLanguage
+        builtLang = lang
 
         // 1. Quick Actions & Snapshot Slots 1..6
-        val actCard = makeCard(t("クイック操作 / ステートセーブ", "Quick Actions / State Save"))
+        val actCard = makeCard(t("クイック操作 / ステートセーブ", "Quick Actions / State Save", "快捷操作 / 即时存档"))
         val actRow1 = makeRow(actCard)
-        pauseBtn = makeChipButton(t("一時停止", "Pause")) {
+        pauseBtn = makeChipButton(t("一時停止", "Pause", "暂停")) {
             EmulatorController.togglePause()
             refreshState()
         }
@@ -380,21 +391,21 @@ class ControlDeckView @JvmOverloads constructor(
             EmulatorController.toggleSkipMax()
             refreshState()
         }
-        val resetBtn = makeChipButton(t("リセット", "Reset")) { EmulatorController.reset() }
-        val swapBtn = makeChipButton(t("上下画面入替", "Swap Screens")) { callbacks?.onSwapDisplays() }
+        val resetBtn = makeChipButton(t("↻ リセット", "↻ Reset", "↻ 重置")) { EmulatorController.reset() }
+        val swapBtn = makeChipButton(t("上下画面入替", "Swap Screens", "上下屏互换")) { callbacks?.onSwapDisplays() }
         val actionWeights = listOf(
-            pauseBtn to 1.0f,
-            ffBtn to 0.72f,
-            skipBtn to 0.82f,
-            resetBtn to 1.0f,
-            swapBtn to 1.15f
+            Triple(pauseBtn, 1.0f, ButtonTheme.Role.ACTION_WARN),
+            Triple(ffBtn, 0.72f, ButtonTheme.Role.ACTION_WARN),
+            Triple(skipBtn, 0.82f, ButtonTheme.Role.ACTION_WARN),
+            Triple(resetBtn, 1.05f, ButtonTheme.Role.REBOOT),
+            Triple(swapBtn, 1.15f, ButtonTheme.Role.ACTION)
         )
-        for ((idx, pair) in actionWeights.withIndex()) {
-            val (b, w) = pair
-            b.textSize = 10.5f
+        for ((idx, triple) in actionWeights.withIndex()) {
+            val (b, w, role) = triple
+            b.textSize = 10.2f
             b.maxLines = 1
             b.setPadding(dp(2), dp(2), dp(2), dp(2))
-            styleChip(b, false)
+            styleRole(b, role, false)
             actRow1.addView(
                 b,
                 LinearLayout.LayoutParams(0, dp(36), w).apply {
@@ -404,12 +415,39 @@ class ControlDeckView @JvmOverloads constructor(
         }
 
         val speedHint = TextView(context).apply {
-            text = t("FF: BGM等速 2倍速 / SKIP: 無音 最速スキップ", "FF: 2x Speed (1x BGM) / SKIP: Silent Max Speed")
+            text = t(
+                "FF: BGM等速 2倍速 / SKIP: 無音 最速スキップ",
+                "FF: 2x Speed (1x BGM) / SKIP: Silent Max Speed",
+                "FF: 2倍速 (BGM原速) / SKIP: 静音最高速跳过"
+            )
             textSize = 10f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, 0, 0, dp(4))
         }
         actCard.addView(speedHint)
+
+        // Live Audio Quick Toggles: Real Internal Mono Speaker + Analog Warm Low-Pass Filter
+        val audioRow = makeRow(actCard)
+        monoBtn = makeChipButton(t("モノラル (実機SP)", "Mono (PC-98 SP)", "单声道 (实机扬声器)")) {
+            prefs.monoAudio = !prefs.monoAudio
+            EmulatorController.applyAudioConfig()
+            refreshState()
+        }.apply {
+            textSize = 10.5f
+            maxLines = 1
+        }
+        warmLpfBtn = makeChipButton(t("サウンド・ウォーム", "Warm Sound", "暖色调音效")) {
+            prefs.warmLpf = !prefs.warmLpf
+            EmulatorController.applyAudioConfig()
+            refreshState()
+        }.apply {
+            textSize = 10.5f
+            maxLines = 1
+        }
+        styleRole(monoBtn, ButtonTheme.Role.EXCLUSIVE, prefs.monoAudio)
+        styleRole(warmLpfBtn, ButtonTheme.Role.EXCLUSIVE, prefs.warmLpf)
+        audioRow.addView(monoBtn, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) })
+        audioRow.addView(warmLpfBtn, LinearLayout.LayoutParams(0, dp(34), 1.15f))
 
         for (rowRange in listOf(1..3, 4..6)) {
             val snapRow = makeRow(actCard)
@@ -446,8 +484,8 @@ class ControlDeckView @JvmOverloads constructor(
                 loadB.tag = slot
                 saveButtons.add(saveB)
                 loadButtons.add(loadB)
-                styleChip(saveB, false)
-                styleChip(loadB, false)
+                styleRole(saveB, ButtonTheme.Role.ACTION, false)
+                styleRole(loadB, ButtonTheme.Role.ACTION, false)
                 slotBox.addView(saveB, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(3) })
                 slotBox.addView(loadB, LinearLayout.LayoutParams(0, dp(32), 1f))
 
@@ -469,40 +507,53 @@ class ControlDeckView @JvmOverloads constructor(
 
         val stateFolderRow = makeRow(actCard)
         val stateFolderBtn = makeChipButton(
-            t("ステート保存フォルダ選択 (ROMフォルダ指定可)", "Select State Save Folder (ROM Folder OK)")
+            t(
+                "ステート保存フォルダ選択 (ROMフォルダ指定可)",
+                "Select State Save Folder (ROM Folder OK)",
+                "选择即时存档文件夹 (可指定ROM目录)"
+            )
         ) {
             callbacks?.onPickStateSaveFolder()
         }.apply {
             textSize = 10.5f
         }
-        stateFolderResetBtn = makeChipButton(t("標準に戻す", "Default")) {
+        stateFolderResetBtn = makeChipButton(t("標準に戻す", "Default", "恢复默认")) {
             EmulatorController.clearStateSaveFolder(context)
             Toast.makeText(
                 context,
-                t("ステート保存先をアプリ標準フォルダに戻しました", "Restored default app state folder"),
+                t(
+                    "ステート保存先をアプリ標準フォルダに戻しました",
+                    "Restored default app state folder",
+                    "已将即时存档目录恢复为默认"
+                ),
                 Toast.LENGTH_SHORT
             ).show()
             refreshState()
         }.apply {
             textSize = 10.5f
         }
-        styleChip(stateFolderBtn, true, "#0284C7")
-        styleChip(stateFolderResetBtn, false)
+        styleRole(stateFolderBtn, ButtonTheme.Role.SETUP, true)
+        styleRole(stateFolderResetBtn, ButtonTheme.Role.SETUP, false)
         stateFolderRow.addView(stateFolderBtn, LinearLayout.LayoutParams(0, dp(34), 2.5f).apply { marginEnd = dp(4) })
         stateFolderRow.addView(stateFolderResetBtn, LinearLayout.LayoutParams(0, dp(34), 1f))
 
         // 2. Drives: FDD 1/2, HDD 1/2, CD-ROM
-        val diskCard = makeCard(t("ドライブ (FDD / HDD / CD-ROM)", "Drives (FDD / HDD / CD-ROM)"))
+        val diskCard = makeCard(t("ドライブ (FDD / HDD / CD-ROM)", "Drives (FDD / HDD / CD-ROM)", "驱动器 (FDD / HDD / CD-ROM)"))
 
         fdd1StatusText = TextView(context).apply { textSize = 11f; setTextColor(Color.parseColor("#E2E8F0")) }
         diskCard.addView(fdd1StatusText)
         val f1Row = makeRow(diskCard)
         val f1Mount = makeChipButton(
-            t("FDD 1 選択 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)", "Select FDD 1 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)")
+            t(
+                "FDD 1 選択 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)",
+                "Select FDD 1 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)",
+                "选择 FDD 1 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)"
+            )
         ) { callbacks?.onPickFddFile(0) }
-        val f1Eject = makeChipButton(t("取出し", "Eject")) { EmulatorController.unmountFdd(0) }
-        styleChip(f1Mount, true, "#1D4ED8")
-        styleChip(f1Eject, false)
+        f1Mount.textSize = 10f
+        val f1Eject = makeChipButton(t("取出し", "Eject", "弹出")) { EmulatorController.unmountFdd(0) }
+        styleRole(f1Mount, ButtonTheme.Role.ACTION, true)
+        styleRole(f1Eject, ButtonTheme.Role.ACTION_SUB, false)
         f1Row.addView(f1Mount, LinearLayout.LayoutParams(0, dp(36), 2.6f).apply { marginEnd = dp(4) })
         f1Row.addView(f1Eject, LinearLayout.LayoutParams(0, dp(36), 1f))
 
@@ -510,35 +561,48 @@ class ControlDeckView @JvmOverloads constructor(
         diskCard.addView(fdd2StatusText)
         val f2Row = makeRow(diskCard)
         val f2Mount = makeChipButton(
-            t("FDD 2 選択 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)", "Select FDD 2 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)")
+            t(
+                "FDD 2 選択 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)",
+                "Select FDD 2 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)",
+                "选择 FDD 2 (.d88/.fdi/.hdm/.nfd/.dcp/.fim/.fix)"
+            )
         ) { callbacks?.onPickFddFile(1) }
-        val f2Eject = makeChipButton(t("取出し", "Eject")) { EmulatorController.unmountFdd(1) }
-        styleChip(f2Mount, true, "#1D4ED8")
-        styleChip(f2Eject, false)
+        f2Mount.textSize = 10f
+        val f2Eject = makeChipButton(t("取出し", "Eject", "弹出")) { EmulatorController.unmountFdd(1) }
+        styleRole(f2Mount, ButtonTheme.Role.ACTION, true)
+        styleRole(f2Eject, ButtonTheme.Role.ACTION_SUB, false)
         f2Row.addView(f2Mount, LinearLayout.LayoutParams(0, dp(36), 2.6f).apply { marginEnd = dp(4) })
         f2Row.addView(f2Eject, LinearLayout.LayoutParams(0, dp(36), 1f))
 
-        hdd1StatusText = TextView(context).apply { textSize = 11f; setTextColor(Color.parseColor("#FDE68A")) }
+        hdd1StatusText = TextView(context).apply { textSize = 11f; setTextColor(Color.parseColor("#99F6E4")) }
         diskCard.addView(hdd1StatusText)
         val h1Row = makeRow(diskCard)
         val h1Mount = makeChipButton(
-            t("HDD 1 選択 (.hdi/.nhd/.vhd/.thd)", "Select HDD 1 (.hdi/.nhd/.vhd/.thd)")
+            t(
+                "HDD 1 選択 (.hdi/.nhd/.vhd/.thd)",
+                "Select HDD 1 (.hdi/.nhd/.vhd/.thd)",
+                "选择 HDD 1 (.hdi/.nhd/.vhd/.thd)"
+            )
         ) { callbacks?.onPickHddFile(0) }
-        val h1Eject = makeChipButton(t("取出し", "Eject")) { EmulatorController.unmountHdd(0) }
-        styleChip(h1Mount, false)
-        styleChip(h1Eject, false)
+        val h1Eject = makeChipButton(t("取出し", "Eject", "弹出")) { EmulatorController.unmountHdd(0) }
+        styleRole(h1Mount, ButtonTheme.Role.ACTION, true)
+        styleRole(h1Eject, ButtonTheme.Role.ACTION_SUB, false)
         h1Row.addView(h1Mount, LinearLayout.LayoutParams(0, dp(34), 2.6f).apply { marginEnd = dp(4) })
         h1Row.addView(h1Eject, LinearLayout.LayoutParams(0, dp(34), 1f))
 
-        hdd2StatusText = TextView(context).apply { textSize = 11f; setTextColor(Color.parseColor("#FDE68A")) }
+        hdd2StatusText = TextView(context).apply { textSize = 11f; setTextColor(Color.parseColor("#99F6E4")) }
         diskCard.addView(hdd2StatusText)
         val h2Row = makeRow(diskCard)
         val h2Mount = makeChipButton(
-            t("HDD 2 選択 (.hdi/.nhd/.vhd/.thd)", "Select HDD 2 (.hdi/.nhd/.vhd/.thd)")
+            t(
+                "HDD 2 選択 (.hdi/.nhd/.vhd/.thd)",
+                "Select HDD 2 (.hdi/.nhd/.vhd/.thd)",
+                "选择 HDD 2 (.hdi/.nhd/.vhd/.thd)"
+            )
         ) { callbacks?.onPickHddFile(1) }
-        val h2Eject = makeChipButton(t("取出し", "Eject")) { EmulatorController.unmountHdd(1) }
-        styleChip(h2Mount, false)
-        styleChip(h2Eject, false)
+        val h2Eject = makeChipButton(t("取出し", "Eject", "弹出")) { EmulatorController.unmountHdd(1) }
+        styleRole(h2Mount, ButtonTheme.Role.ACTION, true)
+        styleRole(h2Eject, ButtonTheme.Role.ACTION_SUB, false)
         h2Row.addView(h2Mount, LinearLayout.LayoutParams(0, dp(34), 2.6f).apply { marginEnd = dp(4) })
         h2Row.addView(h2Eject, LinearLayout.LayoutParams(0, dp(34), 1f))
 
@@ -546,35 +610,43 @@ class ControlDeckView @JvmOverloads constructor(
         diskCard.addView(cdStatusText)
         val cdRow = makeRow(diskCard)
         val cdMount = makeChipButton(
-            t("CD-ROM 選択 (.iso/.cue/.ccd/.mds)", "Select CD-ROM (.iso/.cue/.ccd/.mds)")
+            t(
+                "CD-ROM 選択 (.iso/.cue/.ccd/.mds)",
+                "Select CD-ROM (.iso/.cue/.ccd/.mds)",
+                "选择 CD-ROM (.iso/.cue/.ccd/.mds)"
+            )
         ) { callbacks?.onPickCdFile() }
-        val cdEject = makeChipButton(t("取出し", "Eject")) { EmulatorController.unmountCd() }
-        styleChip(cdMount, false)
-        styleChip(cdEject, false)
+        val cdEject = makeChipButton(t("取出し", "Eject", "弹出")) { EmulatorController.unmountCd() }
+        styleRole(cdMount, ButtonTheme.Role.ACTION, true)
+        styleRole(cdEject, ButtonTheme.Role.ACTION_SUB, false)
         cdRow.addView(cdMount, LinearLayout.LayoutParams(0, dp(34), 2.6f).apply { marginEnd = dp(4) })
         cdRow.addView(cdEject, LinearLayout.LayoutParams(0, dp(34), 1f))
 
         val userDiskBtn = makeChipButton(
-            t("USERDISK作成 (2HDフォーマット済)", "Create USERDISK (Formatted 2HD)")
+            t(
+                "USERDISK作成 (2HDフォーマット済)",
+                "Create USERDISK (Formatted 2HD)",
+                "创建 USERDISK (已格式化 2HD)"
+            )
         ) {
             callbacks?.onCreateUserDisk()
         }
-        styleChip(userDiskBtn, true, "#0F766E")
+        styleRole(userDiskBtn, ButtonTheme.Role.ACTION, true)
         diskCard.addView(
             userDiskBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(2) }
         )
 
         // 3. High-Res / Shader Filter Section
-        val filterCard = makeCard(t("高解像度化/シェーダーフィルタ", "Upscaling / Shader Filters"))
+        val filterCard = makeCard(t("高解像度化/シェーダーフィルタ", "Upscaling / Shader Filters", "超分辨率 / 着色器滤镜"))
         val filterGrid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         filterCard.addView(filterGrid)
 
         for (pair in EmulatorController.FILTERS.chunked(2)) {
             val row = makeRow(filterGrid)
             for (info in pair) {
-                val fName = UiStrings.filterName(info, en)
-                val fDesc = UiStrings.filterDesc(info, en)
+                val fName = UiStrings.filterName(info, lang)
+                val fDesc = UiStrings.filterDesc(info, lang)
                 val btn = makeChipButton("$fName\n$fDesc") {
                     prefs.filterId = info.id
                     if (prefs.isCrtFilter(info.id) && prefs.maskStrength == 0f) {
@@ -601,10 +673,10 @@ class ControlDeckView @JvmOverloads constructor(
 
         val aspectRow = makeRow(filterCard)
         val aspects = listOf(
-            NP2Native.ASPECT_4_3 to t("4:3 (実機CRT)", "4:3 (CRT)"),
+            NP2Native.ASPECT_4_3 to t("4:3 (実機CRT)", "4:3 (CRT)", "4:3 (实机CRT)"),
             NP2Native.ASPECT_16_10 to "16:10 (1:1)",
-            NP2Native.ASPECT_INTEGER to t("整数倍", "Integer"),
-            NP2Native.ASPECT_STRETCH to t("全画面", "Stretch")
+            NP2Native.ASPECT_INTEGER to t("整数倍", "Integer", "整数倍"),
+            NP2Native.ASPECT_STRETCH to t("全画面", "Stretch", "拉伸全屏")
         )
         for ((mode, title) in aspects) {
             val btn = makeChipButton(title) {
@@ -617,12 +689,16 @@ class ControlDeckView @JvmOverloads constructor(
             aspectRow.addView(btn, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) })
         }
 
-        detailToggleBtn = makeChipButton(t("画像の詳細設定 ▼", "Display Details ▼")) {
+        detailToggleBtn = makeChipButton(t("画像の詳細設定 ▼", "Display Details ▼", "画面详细设置 ▼")) {
             detailExpanded = !detailExpanded
             detailPanel.visibility = if (detailExpanded) View.VISIBLE else View.GONE
-            detailToggleBtn.text = if (detailExpanded) t("画像の詳細設定 ▲", "Display Details ▲") else t("画像の詳細設定 ▼", "Display Details ▼")
+            detailToggleBtn.text = if (detailExpanded) {
+                t("画像の詳細設定 ▲", "Display Details ▲", "画面详细设置 ▲")
+            } else {
+                t("画像の詳細設定 ▼", "Display Details ▼", "画面详细设置 ▼")
+            }
         }
-        styleChip(detailToggleBtn, false)
+        styleRole(detailToggleBtn, ButtonTheme.Role.SETUP, false)
         filterCard.addView(
             detailToggleBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34)).apply { bottomMargin = dp(4) }
@@ -636,7 +712,11 @@ class ControlDeckView @JvmOverloads constructor(
         filterCard.addView(detailPanel)
 
         val liveNote = TextView(context).apply {
-            text = t("※スライダー変更はリアルタイムに上画面へ反映されます", "* Slider changes apply live to the display")
+            text = t(
+                "※スライダー変更はリアルタイムに上画面へ反映されます",
+                "* Slider changes apply live to the display",
+                "* 滑块更改将实时反映到画面"
+            )
             textSize = 10.5f
             setTextColor(Color.parseColor("#93C5FD"))
             setPadding(0, 0, 0, dp(6))
@@ -645,7 +725,7 @@ class ControlDeckView @JvmOverloads constructor(
 
         seekScanline = addSlider(
             detailPanel,
-            t("走査線 (Scanline)", "Scanline Strength"),
+            t("走査線 (Scanline)", "Scanline Strength", "扫描线 (Scanline)"),
             100,
             if (prefs.scanlineEnabled) (prefs.scanlineStrength * 100f).roundToInt() else 0,
             { "$it%" }
@@ -659,27 +739,27 @@ class ControlDeckView @JvmOverloads constructor(
             isSyncingUi = false
             EmulatorController.pushShaderParams()
         }
-        seekMask = addSlider(detailPanel, t("マスク / グリッド", "Mask / Grid"), 100, (prefs.maskStrength * 100f).roundToInt(), { "$it%" }) {
+        seekMask = addSlider(detailPanel, t("マスク / グリッド", "Mask / Grid", "遮罩 / 网格"), 100, (prefs.maskStrength * 100f).roundToInt(), { "$it%" }) {
             if (isSyncingUi) return@addSlider
             prefs.maskStrength = it / 100f
             EmulatorController.pushShaderParams()
         }
-        seekSharpness = addSlider(detailPanel, t("輪郭シャープネス", "Sharpness"), 100, (prefs.sharpness * 100f).roundToInt(), { "$it%" }) {
+        seekSharpness = addSlider(detailPanel, t("輪郭シャープネス", "Sharpness", "轮廓锐度"), 100, (prefs.sharpness * 100f).roundToInt(), { "$it%" }) {
             if (isSyncingUi) return@addSlider
             prefs.sharpness = it / 100f
             EmulatorController.pushShaderParams()
         }
-        seekCurvature = addSlider(detailPanel, t("画面湾曲 (Curvature)", "Curvature"), 30, (prefs.curvatureAmount * 100f).roundToInt(), { "%.2f".format(it / 100f) }) {
+        seekCurvature = addSlider(detailPanel, t("画面湾曲 (Curvature)", "Curvature", "屏幕曲率 (Curvature)"), 30, (prefs.curvatureAmount * 100f).roundToInt(), { "%.2f".format(it / 100f) }) {
             if (isSyncingUi) return@addSlider
             prefs.curvatureAmount = it / 100f
             EmulatorController.pushShaderParams()
         }
-        seekVignette = addSlider(detailPanel, t("ビネット (周辺減光)", "Vignette"), 100, (prefs.vignetteStrength * 100f).roundToInt(), { "$it%" }) {
+        seekVignette = addSlider(detailPanel, t("ビネット (周辺減光)", "Vignette", "暗角 (Vignette)"), 100, (prefs.vignetteStrength * 100f).roundToInt(), { "$it%" }) {
             if (isSyncingUi) return@addSlider
             prefs.vignetteStrength = it / 100f
             EmulatorController.pushShaderParams()
         }
-        seekAberration = addSlider(detailPanel, t("色収差 (Aberration)", "Chromatic Aberration"), 40, (prefs.aberrationPx * 10f).roundToInt(), { "%.1fpx".format(it / 10f) }) {
+        seekAberration = addSlider(detailPanel, t("色収差 (Aberration)", "Chromatic Aberration", "色差 (Aberration)"), 40, (prefs.aberrationPx * 10f).roundToInt(), { "%.1fpx".format(it / 10f) }) {
             if (isSyncingUi) return@addSlider
             prefs.aberrationPx = it / 10f
             EmulatorController.pushShaderParams()
@@ -687,7 +767,7 @@ class ControlDeckView @JvmOverloads constructor(
 
         val crtOptsRow = makeRow(detailPanel)
         smoothCb = CheckBox(context).apply {
-            text = t("Smoothstep補間", "Smoothstep")
+            text = t("Smoothstep補間", "Smoothstep", "Smoothstep 插值")
             textSize = 11f
             setTextColor(Color.WHITE)
             isChecked = prefs.smoothstepEnabled
@@ -698,7 +778,7 @@ class ControlDeckView @JvmOverloads constructor(
             }
         }
         scan400Cb = CheckBox(context).apply {
-            text = t("400ライン走査線", "400-line Scanlines")
+            text = t("400ライン走査線", "400-line Scanlines", "400行扫描线")
             textSize = 11f
             setTextColor(Color.WHITE)
             isChecked = prefs.scanlineEnabled
@@ -726,32 +806,32 @@ class ControlDeckView @JvmOverloads constructor(
         crtOptsRow.addView(scan400Cb, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         val sliderResetRow = makeRow(detailPanel)
-        val resetSlidersBtn = makeChipButton(t("スライダーをデフォルトに戻す", "Reset Sliders to Default")) {
+        val resetSlidersBtn = makeChipButton(t("スライダーをデフォルトに戻す", "Reset Sliders to Default", "恢复默认滑块")) {
             prefs.resetFilterParamsToDefault(prefs.filterId)
             syncSlidersFromPrefs()
             EmulatorController.pushShaderParams()
         }
-        val clearEffectsBtn = makeChipButton(t("効果すべてOFF", "All Effects OFF")) {
+        val clearEffectsBtn = makeChipButton(t("効果すべてOFF", "All Effects OFF", "关闭全部效果")) {
             prefs.clearFilterEffects()
             syncSlidersFromPrefs()
             EmulatorController.pushShaderParams()
         }
-        styleChip(resetSlidersBtn, false)
-        styleChip(clearEffectsBtn, false)
+        styleRole(resetSlidersBtn, ButtonTheme.Role.SETUP, false)
+        styleRole(clearEffectsBtn, ButtonTheme.Role.SETUP, false)
         sliderResetRow.addView(resetSlidersBtn, LinearLayout.LayoutParams(0, dp(34), 1.6f).apply { marginEnd = dp(4) })
         sliderResetRow.addView(clearEffectsBtn, LinearLayout.LayoutParams(0, dp(34), 1f))
 
-        // 4. PC-98 Hardware Settings (independent card with reboot warning & confirmation)
+        // 4. PC-98 Hardware Settings (all confirm & force reboot -> Red REBOOT role with ↻)
         val sysCard = makeCardWithWarning(
-            t("PC-98本体設定", "PC-98 Hardware Settings"),
-            t("設定を変えると強制的に再起動します。", "Changes force a reboot.")
+            t("PC-98本体設定", "PC-98 Hardware Settings", "PC-98 主机设置"),
+            t("設定を変えると強制的に再起動します。", "Changes force a reboot.", "更改设置将强制重启。")
         )
 
         val modelRow = makeRow(sysCard)
         val models = listOf(
-            NP2Native.MODEL_PC9821 to "PC-9821",
-            NP2Native.MODEL_PC9801 to "PC-9801",
-            NP2Native.MODEL_EPSON to "EPSON"
+            NP2Native.MODEL_PC9821 to "↻ PC-9821",
+            NP2Native.MODEL_PC9801 to "↻ PC-9801",
+            NP2Native.MODEL_EPSON to "↻ EPSON"
         )
         for ((mid, label) in models) {
             val btn = makeChipButton(label) {
@@ -771,18 +851,19 @@ class ControlDeckView @JvmOverloads constructor(
                 )
             }
             btn.tag = mid
+            btn.maxLines = 1
             modelButtons.add(btn)
             modelRow.addView(btn, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) })
         }
 
         val clkRow = makeRow(sysCard)
         val clocks = listOf(
-            4 to "10MHz",
-            8 to "20MHz",
-            13 to "33MHz",
-            27 to "66MHz",
-            41 to "100MHz",
-            81 to "200MHz"
+            4 to "↻10MHz",
+            8 to "↻20MHz",
+            13 to "↻33MHz",
+            27 to "↻66MHz",
+            41 to "↻100MHz",
+            81 to "↻200MHz"
         )
         for ((mult, label) in clocks) {
             val btn = makeChipButton(label) {
@@ -792,19 +873,21 @@ class ControlDeckView @JvmOverloads constructor(
                 )
             }
             btn.tag = mult
-            btn.textSize = 10f
+            btn.textSize = 9.5f
+            btn.maxLines = 1
+            btn.setPadding(dp(2), dp(2), dp(2), dp(2))
             clockButtons.add(btn)
             clkRow.addView(btn, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(3) })
         }
 
         val sndRow = makeRow(sysCard)
         val sounds = listOf(
-            NP2Native.SOUND_86_WSS to "86+PCM",
-            NP2Native.SOUND_86 to t("86音源", "86 Sound"),
-            NP2Native.SOUND_118 to "118",
-            NP2Native.SOUND_26K to "26K",
-            NP2Native.SOUND_SB16 to "SB16",
-            NP2Native.SOUND_NONE to t("なし", "None")
+            NP2Native.SOUND_86_WSS to "↻86+PCM",
+            NP2Native.SOUND_86 to t("↻86音源", "↻86", "↻86声卡"),
+            NP2Native.SOUND_118 to "↻118",
+            NP2Native.SOUND_26K to "↻26K",
+            NP2Native.SOUND_SB16 to "↻SB16",
+            NP2Native.SOUND_NONE to t("↻なし", "↻None", "↻无")
         )
         for ((sid, label) in sounds) {
             val btn = makeChipButton(label) {
@@ -814,14 +897,16 @@ class ControlDeckView @JvmOverloads constructor(
                 )
             }
             btn.tag = sid
-            btn.textSize = 10f
+            btn.textSize = 9.5f
+            btn.maxLines = 1
+            btn.setPadding(dp(2), dp(2), dp(2), dp(2))
             soundButtons.add(btn)
             sndRow.addView(btn, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(3) })
         }
 
         val hwCbRow = makeRow(sysCard)
         pegcCb = CheckBox(context).apply {
-            text = t("PEGC 256色", "PEGC 256-Color")
+            text = t("↻ PEGC 256色", "↻ PEGC 256-Color", "↻ PEGC 256色")
             textSize = 11f
             setTextColor(Color.WHITE)
             isChecked = prefs.pegcEnabled
@@ -838,7 +923,7 @@ class ControlDeckView @JvmOverloads constructor(
             }
         }
         gdcCb = CheckBox(context).apply {
-            text = "GDC 5MHz"
+            text = "↻ GDC 5MHz"
             textSize = 11f
             setTextColor(Color.WHITE)
             isChecked = prefs.gdc5MHz
@@ -858,14 +943,14 @@ class ControlDeckView @JvmOverloads constructor(
         hwCbRow.addView(gdcCb, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         // 5. Gamepad & BIOS/FONT Card
-        val padRomCard = makeCard(t("ゲームパッド / BIOS・FONT", "Gamepad / BIOS & FONT"))
+        val padRomCard = makeCard(t("ゲームパッド / BIOS・FONT", "Gamepad / BIOS & FONT", "手柄 / BIOS・字体"))
 
         val padRow = makeRow(padRomCard)
         val padModes = listOf(
-            0 to t("Pad: ジョイスティック", "Pad: Joystick"),
-            1 to t("Pad: テンキー＆ZX", "Pad: Numpad + ZX"),
-            2 to t("Pad: カーソル＆Spc/Ret", "Pad: Cursor + Spc/Ret"),
-            3 to t("Pad: テンキー＆Spc/Ret", "Pad: Numpad + Spc/Ret")
+            0 to t("Pad: ジョイスティック", "Pad: Joystick", "手柄: 摇杆"),
+            1 to t("Pad: テンキー＆ZX", "Pad: Numpad + ZX", "手柄: 小键盘+ZX"),
+            2 to t("Pad: カーソル＆Spc/Ret", "Pad: Cursor + Spc/Ret", "手柄: 方向键+空格/回车"),
+            3 to t("Pad: テンキー＆Spc/Ret", "Pad: Numpad + Spc/Ret", "手柄: 小键盘+空格/回车")
         )
         for ((pm, label) in padModes) {
             val btn = makeChipButton(label) {
@@ -879,7 +964,11 @@ class ControlDeckView @JvmOverloads constructor(
         }
 
         val fontLabel = TextView(context).apply {
-            text = t("表示フォント切替 (次回起動またはリセット時に反映)", "Display Font (Applies on Next Boot / Reset)")
+            text = t(
+                "表示フォント切替 (ライブ反映・BIOS未読込時はUD標準)",
+                "Display Font (Live / Defaults to UD without BIOS)",
+                "显示字体切换 (实时生效・未加载BIOS时默认UD)"
+            )
             textSize = 11f
             setTextColor(Color.parseColor("#CBD5E1"))
             setPadding(0, dp(2), 0, dp(4))
@@ -888,8 +977,8 @@ class ControlDeckView @JvmOverloads constructor(
 
         val fontRow = makeRow(padRomCard)
         val fontOptions = listOf(
-            NP2Native.FONT_SOURCE_BIOS to t("BIOSフォルダのフォント", "BIOS Folder Font"),
-            NP2Native.FONT_SOURCE_BIZUD to t("UDゴシック (BIZ UDGothic改変)", "UD Gothic (BIZ UDGothic mod)")
+            NP2Native.FONT_SOURCE_BIOS to t("BIOSフォルダのフォント", "BIOS Folder Font", "BIOS 文件夹字体"),
+            NP2Native.FONT_SOURCE_BIZUD to t("UDゴシック (BIZ UDGothic)", "UD Gothic (BIZ UDGothic)", "UD 黑体 (BIZ UDGothic)")
         )
         for ((fid, label) in fontOptions) {
             val btn = makeChipButton(label) {
@@ -897,7 +986,11 @@ class ControlDeckView @JvmOverloads constructor(
                 EmulatorController.applyFontSource(context)
                 Toast.makeText(
                     context,
-                    t("フォントを「${label}」に設定しました（次回起動またはリセット時に反映）", "Font set to \"$label\" (applies on next boot or reset)"),
+                    t(
+                        "フォントを「${label}」に切り替えました",
+                        "Font switched to \"$label\"",
+                        "已切换字体为“${label}”"
+                    ),
                     Toast.LENGTH_SHORT
                 ).show()
                 refreshState()
@@ -939,19 +1032,24 @@ class ControlDeckView @JvmOverloads constructor(
         val romBtn = makeChipButton(
             t(
                 "BIOS / FONTフォルダを選択 (bios.rom / font.bmp / FONT.ROM / 2608_*.wav)",
-                "Select BIOS / FONT Folder (bios.rom / font.bmp / FONT.ROM / 2608_*.wav)"
+                "Select BIOS / FONT Folder (bios.rom / font.bmp / FONT.ROM / 2608_*.wav)",
+                "选择 BIOS / FONT 文件夹 (bios.rom / font.bmp / FONT.ROM / 2608_*.wav)"
             )
         ) {
             callbacks?.onPickRomFolder()
         }
-        styleChip(romBtn, true, "#059669")
+        styleRole(romBtn, ButtonTheme.Role.SETUP, true)
         padRomCard.addView(romBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
 
         // 6. Language Switch (above License button) & Licenses / Credits Card
-        val infoCard = makeCard(t("言語 / ライセンス", "Language / Licenses"))
+        val infoCard = makeCard(t("言語 / ライセンス", "Language / Licenses", "语言 / 许可证"))
 
         val langLabel = TextView(context).apply {
-            text = t("表示言語 / Language", "UI Language / 表示言語")
+            text = t(
+                "表示言語 / Language / 界面语言",
+                "UI Language / 表示言語 / 界面语言",
+                "界面语言 / Language / 表示言語"
+            )
             textSize = 11f
             setTextColor(Color.parseColor("#CBD5E1"))
             setPadding(0, 0, 0, dp(4))
@@ -959,8 +1057,9 @@ class ControlDeckView @JvmOverloads constructor(
         infoCard.addView(langLabel)
 
         val langRow = makeRow(infoCard)
-        val languages = listOf(0 to "日本語", 1 to "English")
-        for ((lid, label) in languages) {
+        val languages = listOf(0 to "日本語", 1 to "English", 2 to "简体中文")
+        for ((idx, pair) in languages.withIndex()) {
+            val (lid, label) = pair
             val btn = makeChipButton(label) {
                 if (prefs.uiLanguage != lid) {
                     prefs.uiLanguage = lid
@@ -973,15 +1072,21 @@ class ControlDeckView @JvmOverloads constructor(
             langRow.addView(
                 btn,
                 LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                    if (lid == 0) marginEnd = dp(4)
+                    if (idx != languages.lastIndex) marginEnd = dp(4)
                 }
             )
         }
 
-        val licenseBtn = makeChipButton(t("ライセンス（LICENSE）/クレジット（CREDIT）", "Licenses / Credits")) {
+        val licenseBtn = makeChipButton(
+            t(
+                "ライセンス（LICENSE）/クレジット（CREDIT）",
+                "Licenses / Credits",
+                "许可证 (LICENSE) / 致谢 (CREDIT)"
+            )
+        ) {
             showLicensesDialog()
         }
-        styleChip(licenseBtn, false)
+        styleRole(licenseBtn, ButtonTheme.Role.SETUP, false)
         infoCard.addView(
             licenseBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)).apply { topMargin = dp(2) }
@@ -995,47 +1100,60 @@ class ControlDeckView @JvmOverloads constructor(
         }
 
         val currentFilter = prefs.filterId
-        for (btn in filterButtons) styleChip(btn, (btn.tag as Int) == currentFilter, "#2563EB")
+        for (btn in filterButtons) styleRole(btn, ButtonTheme.Role.EXCLUSIVE, (btn.tag as Int) == currentFilter)
 
         val currentAspect = prefs.aspectMode
-        for (btn in aspectButtons) styleChip(btn, (btn.tag as Int) == currentAspect, "#0284C7")
+        for (btn in aspectButtons) styleRole(btn, ButtonTheme.Role.EXCLUSIVE, (btn.tag as Int) == currentAspect)
 
         val currentModel = prefs.modelId
-        for (btn in modelButtons) styleChip(btn, (btn.tag as Int) == currentModel, "#7C3AED")
+        for (btn in modelButtons) styleRole(btn, ButtonTheme.Role.REBOOT, (btn.tag as Int) == currentModel)
 
         val currentClk = prefs.cpuMultiple
-        for (btn in clockButtons) styleChip(btn, (btn.tag as Int) == currentClk, "#0284C7")
+        for (btn in clockButtons) styleRole(btn, ButtonTheme.Role.REBOOT, (btn.tag as Int) == currentClk)
 
         val currentSnd = prefs.soundBoardId
-        for (btn in soundButtons) styleChip(btn, (btn.tag as Int) == currentSnd, "#7C3AED")
+        for (btn in soundButtons) styleRole(btn, ButtonTheme.Role.REBOOT, (btn.tag as Int) == currentSnd)
 
         val currentPad = prefs.gamepadMode
-        for (btn in gamepadButtons) styleChip(btn, (btn.tag as Int) == currentPad, "#0D9488")
+        for (btn in gamepadButtons) styleRole(btn, ButtonTheme.Role.EXCLUSIVE, (btn.tag as Int) == currentPad)
 
-        val currentFont = prefs.fontSource
-        for (btn in fontButtons) styleChip(btn, (btn.tag as Int) == currentFont, "#059669")
+        val effectiveFont = EmulatorController.getEffectiveFontSource(context)
+        for (btn in fontButtons) styleRole(btn, ButtonTheme.Role.EXCLUSIVE, (btn.tag as Int) == effectiveFont)
 
         val currentLang = prefs.uiLanguage
-        for (btn in languageButtons) styleChip(btn, (btn.tag as Int) == currentLang, "#0284C7")
+        for (btn in languageButtons) styleRole(btn, ButtonTheme.Role.EXCLUSIVE, (btn.tag as Int) == currentLang)
 
         for (btn in loadButtons) {
             val slot = btn.tag as Int
             val exists = EmulatorController.hasSnapshotSlot(context, slot)
-            styleChip(btn, exists, "#059669")
+            styleRole(btn, ButtonTheme.Role.ACTION, exists, customBg = "#059669", customStroke = "#6EE7B7")
             slotLampViews[slot]?.let { styleSlotLamp(it, exists) }
         }
         stateSaveInfoText.text =
-            "${t("対象ROM", "Target ROM")}: ${EmulatorController.getActiveRomDisplayName()}\n" +
-            "${t("保存先", "Save Path")}: ${EmulatorController.getStateSaveLocationDisplay(context)}"
-        styleChip(stateFolderResetBtn, EmulatorController.hasCustomStateSaveFolder(context), "#475569")
+            "${t("対象ROM", "Target ROM", "目标ROM")}: ${EmulatorController.getActiveRomDisplayName()}\n" +
+            "${t("保存先", "Save Path", "保存路径")}: ${EmulatorController.getStateSaveLocationDisplay(context)}"
+        styleRole(stateFolderResetBtn, ButtonTheme.Role.SETUP, EmulatorController.hasCustomStateSaveFolder(context))
 
-        styleChip(pauseBtn, EmulatorController.isPaused, "#DC2626")
-        pauseBtn.text = if (EmulatorController.isPaused) t("再開", "Resume") else t("一時停止", "Pause")
-        styleChip(ffBtn, EmulatorController.isFf2xBgm, "#D97706")
-        styleChip(skipBtn, EmulatorController.isSkipMax, "#DC2626")
+        styleRole(pauseBtn, ButtonTheme.Role.ACTION_WARN, EmulatorController.isPaused, "#DC2626", "#FCA5A5")
+        pauseBtn.text = if (EmulatorController.isPaused) t("再開", "Resume", "继续") else t("一時停止", "Pause", "暂停")
+        styleRole(ffBtn, ButtonTheme.Role.ACTION_WARN, EmulatorController.isFf2xBgm, "#D97706", "#FCD34D")
+        styleRole(skipBtn, ButtonTheme.Role.ACTION_WARN, EmulatorController.isSkipMax, "#DC2626", "#FCA5A5")
 
-        val emptyLabel = t("(空)", "(Empty)")
-        val notConnectedLabel = t("(未接続)", "(Not Connected)")
+        styleRole(monoBtn, ButtonTheme.Role.EXCLUSIVE, prefs.monoAudio)
+        monoBtn.text = if (prefs.monoAudio) {
+            t("モノラル: ON (実機SP)", "Mono: ON (PC-98 SP)", "单声道: 开 (实机SP)")
+        } else {
+            t("モノラル: OFF", "Mono: OFF", "单声道: 关")
+        }
+        styleRole(warmLpfBtn, ButtonTheme.Role.EXCLUSIVE, prefs.warmLpf)
+        warmLpfBtn.text = if (prefs.warmLpf) {
+            t("サウンド・ウォーム: ON", "Warm Sound: ON", "暖色调音效: 开")
+        } else {
+            t("サウンド・ウォーム: OFF", "Warm Sound: OFF", "暖色调音效: 关")
+        }
+
+        val emptyLabel = t("(空)", "(Empty)", "(空)")
+        val notConnectedLabel = t("(未接続)", "(Not Connected)", "(未连接)")
         val f1 = EmulatorController.getFddInfo(0)
         fdd1StatusText.text = if (f1.path != null) "FDD 1: ${f1.fileName}" else "FDD 1: $emptyLabel"
         val f2 = EmulatorController.getFddInfo(1)
@@ -1052,7 +1170,7 @@ class ControlDeckView @JvmOverloads constructor(
         val mask = EmulatorController.getRomStatusMask()
         val hasBios = (mask and NP2Native.ROM_BIOS) != 0
         if (hasBios) {
-            biosLoadedBadgeText.text = t("✓ BIOS読込済", "✓ BIOS Loaded")
+            biosLoadedBadgeText.text = t("✓ BIOS読込済", "✓ BIOS Loaded", "✓ BIOS 已加载")
             biosLoadedBadgeText.setTextColor(Color.parseColor("#EF4444"))
             biosLoadedBadgeText.background = GradientDrawable().apply {
                 setColor(Color.parseColor("#2A1418"))
@@ -1060,7 +1178,11 @@ class ControlDeckView @JvmOverloads constructor(
                 setStroke(dp(1), Color.parseColor("#EF4444"))
             }
         } else {
-            biosLoadedBadgeText.text = t("・BIOS未読込 (内蔵HLE動作中)", "· BIOS Not Loaded (Built-in HLE)")
+            biosLoadedBadgeText.text = t(
+                "・BIOS未読込 (内蔵HLE動作中)",
+                "· BIOS Not Loaded (Built-in HLE)",
+                "· BIOS 未加载 (内置 HLE 运行中)"
+            )
             biosLoadedBadgeText.setTextColor(Color.parseColor("#94A3B8"))
             biosLoadedBadgeText.background = GradientDrawable().apply {
                 setColor(Color.parseColor("#161C26"))
@@ -1069,17 +1191,17 @@ class ControlDeckView @JvmOverloads constructor(
             }
         }
         val biosSrc = EmulatorController.getBiosFolderDisplay(context)
-        val fontLabel = if (prefs.fontSource == NP2Native.FONT_SOURCE_BIZUD) {
-            t("UDゴシック (BIZ UDGothic改変)", "UD Gothic (BIZ UDGothic mod)")
+        val fontLabel = if (effectiveFont == NP2Native.FONT_SOURCE_BIZUD) {
+            t("UDゴシック (BIZ UDGothic)", "UD Gothic (BIZ UDGothic)", "UD 黑体 (BIZ UDGothic)")
         } else {
-            t("BIOSフォルダ", "BIOS Folder")
+            t("BIOSフォルダ", "BIOS Folder", "BIOS 文件夹")
         }
         fun mark(bit: Int, name: String) = if ((mask and bit) != 0) "✓$name" else "・$name"
         romStatusText.text =
-            "${t("ROM/FONT (任意・内蔵HLE動作可)", "ROM/FONT (Optional; built-in HLE supported)")}: " +
+            "${t("ROM/FONT (任意・内蔵HLE動作可)", "ROM/FONT (Optional; built-in HLE supported)", "ROM/字体 (可选・支持内置 HLE)")}: " +
             "${mark(NP2Native.ROM_BIOS, "BIOS")} ${mark(NP2Native.ROM_FONT, "FONT")} " +
             "${mark(NP2Native.ROM_ITF, "ITF")} ${mark(NP2Native.ROM_SOUND, "SOUND")} " +
             "${mark(NP2Native.ROM_RHYTHM, "2608WAV")}\n" +
-            "${t("使用フォント", "Font")}: $fontLabel | ${t("BIOS元", "BIOS Source")}: $biosSrc"
+            "${t("使用フォント", "Font", "当前字体")}: $fontLabel | ${t("BIOS元", "BIOS Source", "BIOS 来源")}: $biosSrc"
     }
 }

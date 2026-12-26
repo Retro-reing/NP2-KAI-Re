@@ -22,6 +22,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.InflaterInputStream
 
 object EmulatorController {
 
@@ -131,7 +132,9 @@ object EmulatorController {
         }
     }
 
-    private const val BIZUD_FONT_BMP_SIZE = 524350L
+    private const val UD_FONT_DATA_SIZE = 0x84000
+    private const val UD_FONT_MASK_SIZE = 0x2100
+    private const val UD_FONT_RAW_SIZE = UD_FONT_DATA_SIZE + UD_FONT_MASK_SIZE // 549,120 bytes
     private const val PATH_HINTS_FILE_NAME = "np2kai_re_paths.json"
 
     fun ensureInit(context: Context): Boolean {
@@ -160,7 +163,7 @@ object EmulatorController {
         }
 
         NP2Native.nativeSetRomDir(romDir.absolutePath)
-        applyFontSource(ctx, notify = false)
+        applyAudioConfig()
 
         requestGameAudioFocus(ctx)
         val ok = NP2Native.nativeInit(romDir.absolutePath)
@@ -168,28 +171,73 @@ object EmulatorController {
         if (ok) {
             lastError = null
             applyMachineConfig()
+            applyFontSource(ctx, notify = false)
         } else {
-            lastError = "NP2kaiコアの初期化に失敗しました"
+            val lang = prefs.uiLanguage
+            lastError = UiStrings.t(
+                lang,
+                "NP2kaiコアの初期化に失敗しました",
+                "Failed to initialize NP2kai core",
+                "NP2kai 核心初始化失败"
+            )
         }
         notifyListeners()
         return ok
     }
 
-    fun ensureBizUdFontFile(context: Context): File? {
+    fun getEffectiveFontSource(context: Context): Int {
+        val p = getPrefs(context)
+        if (p.isFontSourceUserSet) {
+            return p.fontSource
+        }
+        val mask = getRomStatusMask()
+        val hasBios = (mask and NP2Native.ROM_BIOS) != 0
+        val hasFont = (mask and NP2Native.ROM_FONT) != 0
+        return if (hasBios && hasFont) NP2Native.FONT_SOURCE_BIOS else NP2Native.FONT_SOURCE_BIZUD
+    }
+
+    private fun ensureUdFontExtracted(context: Context): File? {
         return try {
             val fontDir = File(context.applicationContext.filesDir, "fonts")
             if (!fontDir.exists()) fontDir.mkdirs()
-            for (legacyName in arrayOf("bizud_font.bmp", "bizud_font_v2.bmp")) {
+            for (legacyName in arrayOf("bizud_font.bmp", "bizud_font_v2.bmp", "bizud_font_v3.bmp", "pc98_bizud_font_v1.bin")) {
                 val legacyFile = File(fontDir, legacyName)
                 if (legacyFile.exists()) legacyFile.delete()
             }
-            val outFile = File(fontDir, "bizud_font_v3.bmp")
-            if (!outFile.exists() || outFile.length() != BIZUD_FONT_BMP_SIZE) {
-                context.applicationContext.assets.open("fonts/bizud_font.bmp").use { input ->
-                    FileOutputStream(outFile).use { output ->
-                        input.copyTo(output)
+            val outFile = File(fontDir, "pc98_bizud_font_v2.bin")
+            if (outFile.exists() && outFile.length() == UD_FONT_RAW_SIZE.toLong()) {
+                return outFile
+            }
+            val tmpFile = File(fontDir, "pc98_bizud_font_v2.bin.tmp")
+            context.applicationContext.assets.open("fonts/pc98_bizud_font.zbin").use { raw ->
+                val hdr = ByteArray(16)
+                var read = 0
+                while (read < hdr.size) {
+                    val r = raw.read(hdr, read, hdr.size - read)
+                    if (r <= 0) return null
+                    read += r
+                }
+                val magic = String(hdr, 0, 8, Charsets.US_ASCII)
+                val dataLen = readLeUint32(hdr, 8).toInt()
+                val maskLen = readLeUint32(hdr, 12).toInt()
+                if (magic != "PC98UD01" || dataLen != UD_FONT_DATA_SIZE || maskLen != UD_FONT_MASK_SIZE) {
+                    return null
+                }
+                InflaterInputStream(raw).use { zin ->
+                    FileOutputStream(tmpFile).use { out ->
+                        zin.copyTo(out)
+                        out.flush()
                     }
                 }
+            }
+            if (tmpFile.length() != UD_FONT_RAW_SIZE.toLong()) {
+                tmpFile.delete()
+                return null
+            }
+            if (outFile.exists()) outFile.delete()
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
             }
             outFile
         } catch (e: Exception) {
@@ -199,16 +247,25 @@ object EmulatorController {
     }
 
     fun applyFontSource(context: Context, notify: Boolean = true) {
-        val p = getPrefs(context)
-        if (p.fontSource == NP2Native.FONT_SOURCE_BIZUD) {
-            val file = ensureBizUdFontFile(context)
-            NP2Native.nativeSetFontOverridePath(file?.absolutePath ?: "")
+        val effective = getEffectiveFontSource(context)
+        if (effective == NP2Native.FONT_SOURCE_BIZUD) {
+            val file = ensureUdFontExtracted(context)
+            if (file != null) {
+                NP2Native.nativeSetUdFontConfig(true, file.absolutePath)
+            } else {
+                NP2Native.nativeSetUdFontConfig(false, "")
+            }
         } else {
-            NP2Native.nativeSetFontOverridePath("")
+            NP2Native.nativeSetUdFontConfig(false, "")
         }
         if (notify) {
             notifyListeners()
         }
+    }
+
+    fun applyAudioConfig() {
+        if (!::prefs.isInitialized) return
+        NP2Native.nativeSetAudioConfig(prefs.warmLpf, prefs.monoAudio)
     }
 
     fun getPrefs(context: Context): AppPrefs {
@@ -570,11 +627,16 @@ object EmulatorController {
             notifyListeners()
         } else {
             appContext?.let { ctx ->
-                val en = getPrefs(ctx).isEnglish
+                val lang = getPrefs(ctx).uiLanguage
                 mainHandler.post {
                     Toast.makeText(
                         ctx,
-                        UiStrings.t(en, "ディスクの読み込みに失敗しました（未対応形式または破損）", "Failed to load disk image (unsupported or corrupted)"),
+                        UiStrings.t(
+                            lang,
+                            "ディスクの読み込みに失敗しました（未対応形式または破損）",
+                            "Failed to load disk image (unsupported or corrupted)",
+                            "磁盘镜像读取失败（不支持的格式或文件已损坏）"
+                        ),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -651,8 +713,8 @@ object EmulatorController {
     }
 
     fun getActiveRomDisplayName(): String {
-        val en = if (::prefs.isInitialized) prefs.isEnglish else false
-        return findActiveMediaBaseName() ?: UiStrings.t(en, "(ROM未読込・標準)", "(None / Default)")
+        val lang = if (::prefs.isInitialized) prefs.uiLanguage else UiStrings.LANG_JA
+        return findActiveMediaBaseName() ?: UiStrings.t(lang, "(ROM未読込・標準)", "(None / Default)", "(未加载 / 默认)")
     }
 
     fun getActiveRomKey(): String {
@@ -1039,26 +1101,37 @@ object EmulatorController {
         }
         if (copied > 0) {
             NP2Native.nativeSetRomDir(destDir.absolutePath)
+            applyFontSource(context, notify = false)
             if (!silent && isCoreInitialized) {
                 NP2Native.nativeReloadRomsAndReset()
             }
             if (!silent) {
-                val en = getPrefs(context).isEnglish
+                val lang = getPrefs(context).uiLanguage
                 mainHandler.post {
                     Toast.makeText(
                         context,
-                        UiStrings.t(en, "${copied}個のROM/FONTを読み込み再起動しました", "Loaded $copied ROM/FONT file(s) and rebooted"),
+                        UiStrings.t(
+                            lang,
+                            "${copied}個のROM/FONTを読み込み再起動しました",
+                            "Loaded $copied ROM/FONT file(s) and rebooted",
+                            "已加载 $copied 个 ROM/FONT 文件并重启"
+                        ),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
             }
             notifyListeners()
         } else if (!silent) {
-            val en = getPrefs(context).isEnglish
+            val lang = getPrefs(context).uiLanguage
             mainHandler.post {
                 Toast.makeText(
                     context,
-                    UiStrings.t(en, "対象のROM/FONTファイルが見つかりませんでした", "No matching ROM/FONT files found"),
+                    UiStrings.t(
+                        lang,
+                        "対象のROM/FONTファイルが見つかりませんでした",
+                        "No matching ROM/FONT files found",
+                        "未找到符合条件的 ROM/FONT 文件"
+                    ),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -1252,10 +1325,10 @@ object EmulatorController {
 
     fun describeTreeUri(context: Context, treeUri: Uri): String {
         return try {
-            val en = getPrefs(context).isEnglish
+            val lang = getPrefs(context).uiLanguage
             val docId = DocumentsContract.getTreeDocumentId(treeUri)
             if (docId.startsWith("primary:")) {
-                UiStrings.t(en, "内部ストレージ/", "Internal Storage/") + docId.removePrefix("primary:")
+                UiStrings.t(lang, "内部ストレージ/", "Internal Storage/", "内部存储/") + docId.removePrefix("primary:")
             } else {
                 docId
             }
@@ -1265,22 +1338,27 @@ object EmulatorController {
     }
 
     fun handleUserDiskFolderPicked(context: Context, treeUri: Uri) {
-        val en = getPrefs(context).isEnglish
+        val lang = getPrefs(context).uiLanguage
         val docDir = DocumentFile.fromTreeUri(context, treeUri)
         if (docDir == null || !docDir.canWrite()) {
-            Toast.makeText(context, UiStrings.t(en, "このフォルダには書き込み権限がありません", "No write permission for this folder"), Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                UiStrings.t(lang, "このフォルダには書き込み権限がありません", "No write permission for this folder", "没有该文件夹的写入权限"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
         val (fileName, diskTitle) = findNextAvailableUserDiskName(docDir)
         val folderDesc = describeTreeUri(context, treeUri)
 
         AlertDialog.Builder(context)
-            .setTitle(UiStrings.t(en, "USERDISK作成の確認", "Create USERDISK"))
+            .setTitle(UiStrings.t(lang, "USERDISK作成の確認", "Create USERDISK", "创建 USERDISK 确认"))
             .setMessage(
                 UiStrings.t(
-                    en,
+                    lang,
                     "このフォルダに${diskTitle}を作成します。よろしいですか？\n\n保存先: $folderDesc\nファイル名: $fileName\n形式: 2HD フォーマット済 (1.25MB)",
-                    "Create ${diskTitle} in this folder?\n\nDestination: $folderDesc\nFile name: $fileName\nFormat: Formatted 2HD (1.25MB)"
+                    "Create ${diskTitle} in this folder?\n\nDestination: $folderDesc\nFile name: $fileName\nFormat: Formatted 2HD (1.25MB)",
+                    "确定要在此文件夹创建 ${diskTitle} 吗？\n\n保存位置: $folderDesc\n文件名: $fileName\n格式: 已格式化 2HD (1.25MB)"
                 )
             )
             .setPositiveButton("Yes") { _, _ ->
@@ -1288,13 +1366,18 @@ object EmulatorController {
                 if (created != null) {
                     Toast.makeText(
                         context,
-                        UiStrings.t(en, "$fileName を作成しました", "Created $fileName"),
+                        UiStrings.t(lang, "$fileName を作成しました", "Created $fileName", "已创建 $fileName"),
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
                     Toast.makeText(
                         context,
-                        UiStrings.t(en, "作成に失敗しました（同名ファイルが存在するか書込不可です）", "Failed to create disk image (exists or read-only)"),
+                        UiStrings.t(
+                            lang,
+                            "作成に失敗しました（同名ファイルが存在するか書込不可です）",
+                            "Failed to create disk image (exists or read-only)",
+                            "创建失败（同名文件已存在或目录只读）"
+                        ),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -1306,7 +1389,7 @@ object EmulatorController {
     fun importAndMountMediaAsync(context: Context, uri: Uri, pickType: Int, pickSlot: Int) {
         val appCtx = context.applicationContext
         recordPickedMediaUri(appCtx, uri, pickType == 0 && pickSlot == 0)
-        val en = getPrefs(appCtx).isEnglish
+        val lang = getPrefs(appCtx).uiLanguage
         Thread({
             val file = importFileToDisks(appCtx, uri)
             mainHandler.post {
@@ -1319,7 +1402,7 @@ object EmulatorController {
                 } else {
                     Toast.makeText(
                         appCtx,
-                        UiStrings.t(en, "ファイルの読み込みに失敗しました", "Failed to load media file"),
+                        UiStrings.t(lang, "ファイルの読み込みに失敗しました", "Failed to load media file", "媒体文件读取失败"),
                         Toast.LENGTH_LONG
                     ).show()
                 }
