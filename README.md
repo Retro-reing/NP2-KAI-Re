@@ -1,5 +1,7 @@
 # NP2 KAI | Re
 
+> [📖 日本語マニュアル](docs/manual_ja.md) | [English Manual](docs/manual_en.md) | [中文说明](docs/manual_zh.md)
+
 Android 向け 2画面 / 1画面対応 PC-9801 / PC-9821 エミュレータ（Neko Project II kai ベース）。  
 Dual-screen / single-screen PC-9801 / PC-9821 emulator for Android (based on Neko Project II kai).
 
