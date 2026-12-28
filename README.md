@@ -8,6 +8,10 @@ Dual-screen / single-screen PC-9801 / PC-9821 emulator for Android (based on Nek
 **Version**: `1.1.0` | **Developer**: **Retro-reing** — <retro@nextwired.com>  
 **姉妹プロジェクト (Retro-reing Clean Series)**: [**X68K | Re** (Sharp X68000)](https://github.com/Retro-reing/X68K-Re)
 
+If you enjoy the **| Re** series, consider supporting ongoing development on Ko-fi!  
+「| Re」シリーズを気に入っていただけましたら、Ko-fi からの応援がとても励みになります。
+
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Retro--reing-ff5c9a?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/retro_reing)
 ---
 
 ## V1.1.0 更新内容 (Changelog)
