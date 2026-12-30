@@ -6,7 +6,7 @@ Android 向け 2画面 / 1画面対応 PC-9801 / PC-9821 エミュレータ（Ne
 Dual-screen / single-screen PC-9801 / PC-9821 emulator for Android (based on Neko Project II kai).
 
 **Version**: `1.1.0` | **Developer**: **Retro-reing** — <retro@nextwired.com>  
-**姉妹プロジェクト (Retro-reing Clean Series)**: [**X68K | Re** (Sharp X68000)](https://github.com/Retro-reing/X68K-Re)
+**姉妹プロジェクト (Retro-reing Clean Series)**: [**QUASI88 | Re** (NEC PC-8801)](https://github.com/Retro-reing/QUASI88-Re) | [**X68K | Re** (Sharp X68000)](https://github.com/Retro-reing/X68K-Re)
 
 If you enjoy the **| Re** series, consider supporting ongoing development on Ko-fi!  
 「| Re」シリーズを気に入っていただけましたら、Ko-fi からの応援がとても励みになります。
@@ -89,6 +89,7 @@ gradle -p android assembleDebug
 - **サードパーティ**: [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) および `android/app/src/main/assets/fonts/BIZUDGothic_OFL.txt` を参照してください。
 
 ### 関連プロジェクト
+- [**QUASI88 | Re**](https://github.com/Retro-reing/QUASI88-Re) — Android 向け 2画面対応 NEC PC-8801 エミュレータ（100% パーミッシブライセンス構成）
 - [**X68K | Re**](https://github.com/Retro-reing/X68K-Re) — Android 向け 2画面対応 Sharp X68000 エミュレータ（100% パーミッシブライセンス構成）
 
 ### 連絡先
@@ -98,7 +99,7 @@ gradle -p android assembleDebug
 
 ## English
 
-**Version**: `1.1.0` | **Sister Project**: [**X68K | Re** (Sharp X68000)](https://github.com/Retro-reing/X68K-Re)
+**Version**: `1.1.0` | **Sister Projects**: [**QUASI88 | Re** (NEC PC-8801)](https://github.com/Retro-reing/QUASI88-Re) | [**X68K | Re** (Sharp X68000)](https://github.com/Retro-reing/X68K-Re)
 
 ### What's New in V1.1.0
 - **Live Audio DSP Toggles & FF 2.0× Stabilization** (shared with `X68K | Re`):
@@ -159,6 +160,7 @@ python android/tools/generate_bizud_font.py
 - **Third-Party Components**: See [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) and `android/app/src/main/assets/fonts/BIZUDGothic_OFL.txt`.
 
 ### Related Projects
+- [**QUASI88 | Re**](https://github.com/Retro-reing/QUASI88-Re) — Clean, 100% permissive-licensed dual-screen NEC PC-8801 emulator for Android
 - [**X68K | Re**](https://github.com/Retro-reing/X68K-Re) — Clean, 100% permissive-licensed dual-screen Sharp X68000 emulator for Android
 
 ### Contact
